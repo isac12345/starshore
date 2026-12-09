@@ -33,7 +33,8 @@ android {
             // PENTING: cek string kosong, bukan hanya null. GitHub memberi string kosong
             // untuk secret yang belum diisi, dan itu membuat Gradle mencari keystore yang tidak ada.
             val ksPass = System.getenv("KEYSTORE_PASSWORD")
-            signingConfig = if (!ksPass.isNullOrBlank()) {
+            val ksFile = file("keystore.jks")
+            signingConfig = if (!ksPass.isNullOrBlank() && ksFile.exists()) {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")

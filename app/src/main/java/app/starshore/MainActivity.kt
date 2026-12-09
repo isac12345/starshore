@@ -1,13 +1,11 @@
 package app.starshore
 
 import android.Manifest
-import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Outline
@@ -16,7 +14,6 @@ import android.graphics.drawable.GradientDrawable
 import android.media.MediaMetadataRetriever
 import android.media.MediaScannerConnection
 import android.net.Uri
-import android.os.StatFs
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -42,38 +39,23 @@ import android.widget.Toast
 import android.widget.VideoView
 import java.io.File
 import java.util.concurrent.Executors
-import kotlin.math.roundToInt
 
 private const val MP = ViewGroup.LayoutParams.MATCH_PARENT
 private const val WC = ViewGroup.LayoutParams.WRAP_CONTENT
-private const val THEME_LIGHT = 0
-private const val THEME_DARK = 1
-private const val THEME_AMOLED = 2
-private val THEME_NAMES = arrayOf("Terang", "Gelap", "AMOLED")
-private val NAV_LABELS = arrayOf("Beranda", "Kompres", "Penyimpanan", "Atur")
-private const val TAB_HOME = 0
-private const val TAB_COMP = 1
-private const val TAB_STORE = 2
-private const val TAB_SET = 3
-private const val TAB_CLEAN = 4
 
 class MainActivity : Activity() {
     private val io = Executors.newSingleThreadExecutor()
     private val thumbIo = Executors.newSingleThreadExecutor()
     private val ui = Handler(Looper.getMainLooper())
 
-    private var cInk = Color.BLACK
-    private var cPanel = Color.BLACK
-    private var cStar = Color.BLACK
-    private var cIce = Color.BLACK
-    private var cMute = Color.BLACK
-    private var cLine = Color.BLACK
-    private var cOk = Color.BLACK
-    private var cOn = Color.WHITE
+    private val cInk = Color.parseColor("#060A1C")
+    private val cPanel = Color.parseColor("#0E1A42")
+    private val cStar = Color.parseColor("#5B8CFF")
+    private val cIce = Color.parseColor("#D6E9FF")
+    private val cMute = Color.parseColor("#8FA4D4")
+    private val cLine = Color.parseColor("#1F2F66")
+    private val cOk = Color.parseColor("#6FE3C1")
 
-    private var themeMode = THEME_DARK
-    private var tab = TAB_HOME
-    private var lastScanAt = 0L
     private val cfg = Cfg()
     private var busy = false
     private var previewing = false
@@ -88,17 +70,14 @@ class MainActivity : Activity() {
     private var seeking = false
     private var previewJob: Compressor.Job? = null
 
-    private val navTv = ArrayList<TextView>()
+    private val tabBtns = ArrayList<Button>()
     private lateinit var modeTv: TextView
     private lateinit var chipTv: TextView
     private lateinit var chipDot: View
     private lateinit var permBtn: Button
-    private lateinit var homeBox: LinearLayout
     private lateinit var cleanBox: LinearLayout
     private lateinit var compBox: LinearLayout
     private lateinit var anaBox: LinearLayout
-    private lateinit var setBox: LinearLayout
-    private lateinit var contentScroll: ScrollView
     private lateinit var settingsBox: LinearLayout
     private lateinit var listBox: LinearLayout
     private lateinit var infoTv: TextView
@@ -161,8 +140,13 @@ class MainActivity : Activity() {
     }
 
     private fun styleBtn(b: Button, on: Boolean) {
-        b.setTextColor(if (on) cOn else cIce)
+        b.setTextColor(if (on) Color.WHITE else cIce)
         b.background = shape(if (on) cStar else cLine, 12)
+    }
+
+    private fun styleTab(b: Button, on: Boolean) {
+        b.setTextColor(if (on) Color.WHITE else cMute)
+        b.background = shape(if (on) cStar else Color.TRANSPARENT, 12)
     }
 
     private fun pill(t: String, on: Boolean, sp: Float = 13f, click: () -> Unit): Button {
@@ -185,7 +169,7 @@ class MainActivity : Activity() {
         b.setAllCaps(false)
         b.textSize = 16f
         b.stateListAnimator = null
-        b.setTextColor(cOn)
+        b.setTextColor(Color.WHITE)
         b.background = shape(cStar, 14)
         b.setPadding(dp(8), dp(14), dp(8), dp(14))
         b.setOnClickListener { click() }
@@ -207,119 +191,77 @@ class MainActivity : Activity() {
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
 
-    private fun palette() {
-        if (themeMode == THEME_LIGHT) {
-            cInk = Color.parseColor("#F7F7F4")
-            cPanel = Color.parseColor("#FFFFFF")
-            cStar = Color.parseColor("#0F766E")
-            cIce = Color.parseColor("#17181B")
-            cMute = Color.parseColor("#5F6368")
-            cLine = Color.parseColor("#E3E4DF")
-            cOk = Color.parseColor("#15803D")
-            cOn = Color.WHITE
-        } else if (themeMode == THEME_AMOLED) {
-            cInk = Color.parseColor("#000000")
-            cPanel = Color.parseColor("#0E0F11")
-            cStar = Color.parseColor("#5EEAD4")
-            cIce = Color.parseColor("#F2F2F2")
-            cMute = Color.parseColor("#9EA3AB")
-            cLine = Color.parseColor("#1C1F23")
-            cOk = Color.parseColor("#4ADE80")
-            cOn = Color.parseColor("#06231F")
-        } else {
-            cInk = Color.parseColor("#121316")
-            cPanel = Color.parseColor("#1B1D21")
-            cStar = Color.parseColor("#5EEAD4")
-            cIce = Color.parseColor("#ECEDEF")
-            cMute = Color.parseColor("#A1A6AE")
-            cLine = Color.parseColor("#2A2D33")
-            cOk = Color.parseColor("#4ADE80")
-            cOn = Color.parseColor("#06231F")
-        }
-    }
-
-    private fun animationsOn(): Boolean = try {
-        Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
-    } catch (e: Throwable) {
-        true
-    }
-
-    private fun fadeUp(v: View, i: Int) {
-        if (!animationsOn()) return
-        v.alpha = 0f
-        v.translationY = dp(8).toFloat()
-        v.animate().alpha(1f).translationY(0f).setStartDelay((i * 40).toLong()).setDuration(180).start()
-    }
-
-    private fun pressable(v: View) {
-        v.setOnTouchListener { x, e ->
-            when (e.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN ->
-                    x.animate().scaleX(0.97f).scaleY(0.97f).setDuration(80).start()
-                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL ->
-                    x.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
-            }
-            false
-        }
-    }
-
-    private fun dialogAkses() {
-        AlertDialog.Builder(this)
-            .setTitle("Mode akses")
-            .setItems(arrayOf("Biasa", "Shizuku", "Root")) { _, which -> setMode(which) }
-            .show()
-    }
-
-    private fun ago(t: Long): String {
-        val sec = ((System.currentTimeMillis() - t) / 1000L).coerceAtLeast(0L)
-        return when {
-            sec < 60 -> "baru saja"
-            sec < 3600 -> "${sec / 60} menit lalu"
-            sec < 86400 -> "${sec / 3600} jam lalu"
-            else -> "${sec / 86400} hari lalu"
-        }
-    }
-
     // ---------- siklus hidup ----------
 
     override fun onCreate(b: Bundle?) {
-        themeMode = getSharedPreferences("s", 0).getInt("theme", THEME_DARK)
-        if (themeMode == THEME_LIGHT) setTheme(android.R.style.Theme_Material_Light_NoActionBar)
         super.onCreate(b)
-        palette()
         window.statusBarColor = cInk
-        window.navigationBarColor = if (themeMode == THEME_LIGHT) Color.parseColor("#17181B") else cInk
-        var flags = window.decorView.systemUiVisibility
-        flags = if (themeMode == THEME_LIGHT) {
-            flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-        } else {
-            flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
-        }
-        window.decorView.systemUiVisibility = flags
+        window.navigationBarColor = cInk
         cfg.codec = if (Hw.hevc) 0 else 1
         cfg.preset(1)
 
         val root = FrameLayout(this)
         root.setBackgroundColor(cInk)
+        val bg = ImageView(this)
+        bg.scaleType = ImageView.ScaleType.CENTER_CROP
+        bg.setImageResource(R.drawable.bg)
+        root.addView(bg, FrameLayout.LayoutParams(MP, MP))
 
         val scroll = ScrollView(this)
-        scroll.isFillViewport = true
-        scroll.setPadding(0, 0, 0, dp(84))
-        contentScroll = scroll
         val col = LinearLayout(this)
         col.orientation = LinearLayout.VERTICAL
         scroll.addView(col, ViewGroup.LayoutParams(MP, WC))
         root.addView(scroll, FrameLayout.LayoutParams(MP, MP))
 
+        val bannerBox = FrameLayout(this)
+        val banner = ImageView(this)
+        banner.scaleType = ImageView.ScaleType.CENTER_CROP
+        banner.setImageResource(R.drawable.banner)
+        bannerBox.addView(banner, FrameLayout.LayoutParams(MP, MP))
+        val fade = View(this)
+        fade.background = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.argb(0, 6, 10, 28), Color.argb(0, 6, 10, 28), Color.argb(235, 6, 10, 28))
+        )
+        bannerBox.addView(fade, FrameLayout.LayoutParams(MP, MP))
+        val rad = dp(28)
+        bannerBox.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                outline.setRoundRect(0, -rad, view.width, view.height, rad.toFloat())
+            }
+        }
+        bannerBox.clipToOutline = true
+        col.addView(bannerBox, LinearLayout.LayoutParams(MP, dp(210)))
+
         val head = LinearLayout(this)
         head.orientation = LinearLayout.HORIZONTAL
-        head.gravity = Gravity.CENTER_VERTICAL
-        head.setPadding(dp(20), dp(18), dp(20), dp(4))
+        head.gravity = Gravity.BOTTOM
+        head.setPadding(dp(20), 0, dp(20), 0)
+        val logo = ImageView(this)
+        logo.scaleType = ImageView.ScaleType.CENTER_CROP
+        logo.setImageResource(R.mipmap.ic_launcher)
+        val lbg = shape(cInk, 22)
+        lbg.setStroke(dp(2), cIce)
+        logo.background = lbg
+        logo.setPadding(dp(2), dp(2), dp(2), dp(2))
+        logo.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                outline.setRoundRect(0, 0, view.width, view.height, dp(22).toFloat())
+            }
+        }
+        logo.clipToOutline = true
+        head.addView(logo, LinearLayout.LayoutParams(dp(76), dp(76)))
         val tcol = LinearLayout(this)
         tcol.orientation = LinearLayout.VERTICAL
-        tcol.addView(tv("Starshore", 26f, cIce, true))
-        tcol.addView(tv("Bersih-bersih, tanpa ribet", 13f, cMute))
-        head.addView(tcol, LinearLayout.LayoutParams(0, WC, 1f))
+        tcol.setPadding(dp(14), 0, 0, 0)
+        tcol.addView(tv("Starshore", 28f, cIce, true))
+        tcol.addView(tv("Bersihkan sampah, kecilkan video", 13f, cMute))
+        head.addView(tcol)
+        val hp = LinearLayout.LayoutParams(MP, WC)
+        hp.topMargin = -dp(44)
+        col.addView(head, hp)
+
+        // chip status akses, ketuk untuk ganti mode
         val chip = LinearLayout(this)
         chip.orientation = LinearLayout.HORIZONTAL
         chip.gravity = Gravity.CENTER_VERTICAL
@@ -331,20 +273,33 @@ class MainActivity : Activity() {
         val dotLp = LinearLayout.LayoutParams(dp(8), dp(8))
         dotLp.rightMargin = dp(8)
         chip.addView(chipDot, dotLp)
-        chipTv = tv("", 12f, cIce)
+        chipTv = tv("", 13f, cIce)
         chip.addView(chipTv)
-        chip.setOnClickListener { dialogAkses() }
-        head.addView(chip, LinearLayout.LayoutParams(WC, WC))
-        col.addView(head)
+        chip.setOnClickListener {
+            AlertDialog.Builder(this)
+                .setTitle("Mode akses")
+                .setItems(arrayOf("Biasa", "Shizuku", "Root")) { _, which -> setMode(which) }
+                .show()
+        }
+        val chipLp = LinearLayout.LayoutParams(WC, WC)
+        chipLp.setMargins(dp(20), dp(14), dp(20), 0)
+        col.addView(chip, chipLp)
         modeTv = tv("", 12f, cMute)
-        modeTv.setPadding(dp(22), dp(4), dp(20), 0)
+        modeTv.setPadding(dp(22), dp(6), dp(20), 0)
         col.addView(modeTv)
         permBtn = pill("Izinkan akses semua file", true) { askStorage() }
         col.addView(permBtn, cardLp())
 
-        homeBox = LinearLayout(this)
-        homeBox.orientation = LinearLayout.VERTICAL
-        col.addView(homeBox, LinearLayout.LayoutParams(MP, WC))
+        val tr = LinearLayout(this)
+        tr.orientation = LinearLayout.HORIZONTAL
+        tr.setPadding(dp(4), dp(4), dp(4), dp(4))
+        tr.background = shape(cPanel, 16)
+        listOf("Bersihkan", "Kompres", "Analisis").forEachIndexed { i, n ->
+            val btn = pill(n, false) { showTab(i) }
+            tabBtns.add(btn)
+            tr.addView(btn, lp(0, WC, 1f, 0))
+        }
+        col.addView(tr, cardLp())
 
         cleanBox = LinearLayout(this)
         cleanBox.orientation = LinearLayout.VERTICAL
@@ -359,33 +314,7 @@ class MainActivity : Activity() {
         anaBox.orientation = LinearLayout.VERTICAL
         col.addView(anaBox, LinearLayout.LayoutParams(MP, WC))
 
-        setBox = LinearLayout(this)
-        setBox.orientation = LinearLayout.VERTICAL
-        col.addView(setBox, LinearLayout.LayoutParams(MP, WC))
-
-        col.addView(View(this), LinearLayout.LayoutParams(MP, dp(24)))
-
-        val navWrap = LinearLayout(this)
-        navWrap.orientation = LinearLayout.VERTICAL
-        navWrap.setBackgroundColor(cPanel)
-        val divider = View(this)
-        divider.setBackgroundColor(cLine)
-        navWrap.addView(divider, LinearLayout.LayoutParams(MP, dp(1)))
-        val nav = LinearLayout(this)
-        nav.orientation = LinearLayout.HORIZONTAL
-        nav.setPadding(dp(8), dp(6), dp(8), dp(6))
-        NAV_LABELS.forEachIndexed { i, label ->
-            val t = tv(label, 12f, cMute, true)
-            t.gravity = Gravity.CENTER
-            t.setPadding(dp(4), dp(10), dp(4), dp(10))
-            t.setOnClickListener { showTab(i) }
-            pressable(t)
-            navTv.add(t)
-            nav.addView(t, lp(0, WC, 1f, 2))
-        }
-        navWrap.addView(nav)
-        root.addView(navWrap, FrameLayout.LayoutParams(MP, WC, Gravity.BOTTOM))
-
+        col.addView(View(this), LinearLayout.LayoutParams(MP, dp(32)))
         setContentView(root)
 
         Sh.listen {
@@ -405,13 +334,11 @@ class MainActivity : Activity() {
         }
 
         renderClean()
-        renderHome()
         renderSettings()
         renderAna()
-        renderSet()
         updateEst()
         refreshMode("")
-        showTab(TAB_HOME)
+        showTab(0)
     }
 
     private val posRun = object : Runnable {
@@ -433,8 +360,6 @@ class MainActivity : Activity() {
         permBtn.visibility = if (hasStorage()) View.GONE else View.VISIBLE
         Queue.onChange = { refreshComp() }
         refreshComp()
-        renderHome()
-        renderSet()
         ui.removeCallbacks(posRun)
         ui.post(posRun)
     }
@@ -521,39 +446,21 @@ class MainActivity : Activity() {
 
     private fun refreshMode(msg: String) {
         chipTv.text = when (Sh.mode) {
-            Sh.SHIZUKU -> "Shizuku"
-            Sh.ROOT -> "Root"
-            else -> "Biasa"
+            Sh.SHIZUKU -> "Shizuku aktif · tanpa root"
+            Sh.ROOT -> "Root aktif"
+            else -> "Mode biasa · ketuk untuk ganti"
         }
         chipDot.background = shape(if (Sh.mode == Sh.NONE) cMute else cOk, 99)
         modeTv.text = msg
         modeTv.visibility = if (msg.isEmpty()) View.GONE else View.VISIBLE
         permBtn.visibility = if (hasStorage()) View.GONE else View.VISIBLE
-        if (::setBox.isInitialized) renderSet()
     }
 
     private fun showTab(i: Int) {
-        tab = i
-        homeBox.visibility = if (i == TAB_HOME) View.VISIBLE else View.GONE
-        compBox.visibility = if (i == TAB_COMP) View.VISIBLE else View.GONE
-        anaBox.visibility = if (i == TAB_STORE) View.VISIBLE else View.GONE
-        setBox.visibility = if (i == TAB_SET) View.VISIBLE else View.GONE
-        cleanBox.visibility = if (i == TAB_CLEAN) View.VISIBLE else View.GONE
-        if (i == TAB_CLEAN) renderClean()
-        navTv.forEachIndexed { k, t ->
-            val on = k == i
-            t.setTextColor(if (on) cOn else cMute)
-            t.background = if (on) shape(cStar, 10) else null
-        }
-        contentScroll.scrollTo(0, 0)
-    }
-
-    override fun onBackPressed() {
-        if (tab != TAB_HOME) {
-            showTab(TAB_HOME)
-        } else {
-            super.onBackPressed()
-        }
+        cleanBox.visibility = if (i == 0) View.VISIBLE else View.GONE
+        compBox.visibility = if (i == 1) View.VISIBLE else View.GONE
+        anaBox.visibility = if (i == 2) View.VISIBLE else View.GONE
+        for (k in tabBtns.indices) styleTab(tabBtns[k], k == i)
     }
 
     private fun isInstalled(p: String): Boolean = try {
@@ -563,254 +470,10 @@ class MainActivity : Activity() {
         false
     }
 
-    // ---------- Beranda ----------
-
-    private fun renderHome() {
-        if (!::homeBox.isInitialized) return
-        homeBox.removeAllViews()
-
-        var total = 0L
-        var free = 0L
-        try {
-            val st = StatFs(Environment.getExternalStorageDirectory().path)
-            total = st.blockCountLong * st.blockSizeLong
-            free = st.availableBlocksLong * st.blockSizeLong
-        } catch (e: Throwable) {
-        }
-        val used = (total - free).coerceAtLeast(0L)
-        val pct = if (total > 0) used.toFloat() / total else 0f
-
-        val c = card()
-        val top = LinearLayout(this)
-        top.orientation = LinearLayout.HORIZONTAL
-        top.gravity = Gravity.CENTER_VERTICAL
-        top.addView(tv("Penyimpanan", 16f, cIce, true), LinearLayout.LayoutParams(0, WC, 1f))
-        top.addView(tv("${(pct * 100).roundToInt()}% terpakai", 13f, cMute))
-        c.addView(top)
-
-        val box = FrameLayout(this)
-        val ring = StorageRing(this)
-        ring.trackColor = cLine
-        ring.barColor = cStar
-        box.addView(ring, FrameLayout.LayoutParams(dp(176), dp(176), Gravity.CENTER))
-        val center = LinearLayout(this)
-        center.orientation = LinearLayout.VERTICAL
-        center.gravity = Gravity.CENTER
-        val usedTv = tv(fmt(used), 30f, cIce, true)
-        usedTv.gravity = Gravity.CENTER
-        val totalTv = tv("dari " + fmt(total), 12f, cMute)
-        totalTv.gravity = Gravity.CENTER
-        center.addView(usedTv)
-        center.addView(totalTv)
-        box.addView(center, FrameLayout.LayoutParams(WC, WC, Gravity.CENTER))
-        c.addView(box, lp(MP, dp(196), 0f, 0).also { it.topMargin = dp(4) })
-
-        val work = Rules.safeSelection(items)
-        val workBytes = Rules.cleanable(items)
-        val headline = when {
-            busy -> "Sedang memeriksa..."
-            cleanOk && cleanMsg.isNotEmpty() -> "Beres"
-            work.isNotEmpty() -> (if (workBytes > 0) fmt(workBytes) else "Folder kosong") + " bisa dibersihkan"
-            lastScanAt > 0 -> "Tidak ada sampah besar"
-            else -> "Periksa penyimpanan"
-        }
-        val h = tv(headline, 20f, cIce, true)
-        h.gravity = Gravity.CENTER
-        c.addView(h, lp(MP, WC, 0f, 0).also { it.topMargin = dp(6) })
-        val sub = tv(
-            when {
-                busy -> "File sedang dihitung. Kamu boleh menunggu sebentar."
-                cleanOk && cleanMsg.isNotEmpty() -> cleanMsg.replace("\n", " ")
-                work.isNotEmpty() -> "Cache, file kembar, sampah, dan APK sisa. File asli tetap aman."
-                lastScanAt > 0 -> "Penyimpananmu sudah rapi."
-                else -> "Tidak ada yang dihapus tanpa kamu setujui."
-            }, 13f, cMute
-        )
-        sub.gravity = Gravity.CENTER
-        c.addView(sub, lp(MP, WC, 0f, 0).also { it.topMargin = dp(2) })
-
-        if (busy) {
-            val pb = ProgressBar(this)
-            val pl = LinearLayout.LayoutParams(dp(28), dp(28))
-            pl.gravity = Gravity.CENTER_HORIZONTAL
-            pl.topMargin = dp(10)
-            c.addView(pb, pl)
-        } else {
-            val row = LinearLayout(this)
-            row.orientation = LinearLayout.HORIZONTAL
-            val goLabel = when {
-                work.isNotEmpty() -> "Bersihkan aman"
-                lastScanAt > 0 -> "Periksa lagi"
-                else -> "Periksa sekarang"
-            }
-            val go = big(goLabel) { if (work.isNotEmpty()) homeCleanConfirm() else doScan() }
-            val more = pill(if (items.isEmpty()) "Pindai dulu" else "Periksa dulu", false) {
-                if (items.isEmpty()) doScan() else showTab(TAB_CLEAN)
-            }
-            row.addView(go, lp(0, WC, 1.4f, 3))
-            row.addView(more, lp(0, WC, 1f, 3))
-            c.addView(row, lp(MP, WC, 0f, 0).also { it.topMargin = dp(12) })
-            pressable(go)
-            pressable(more)
-        }
-
-        val stamp = when {
-            busy -> "Memindai isi penyimpanan"
-            lastScanAt > 0 -> "Terakhir diperiksa " + ago(lastScanAt)
-            else -> "Belum diperiksa"
-        }
-        val stv = tv(stamp, 12f, cMute)
-        stv.gravity = Gravity.CENTER
-        c.addView(stv, lp(MP, WC, 0f, 0).also { it.topMargin = dp(8) })
-        homeBox.addView(c, cardLp())
-        fadeUp(c, 0)
-
-        if (items.isNotEmpty()) {
-            val shown = items.filter { !it.locked && (it.bytes > 0 || it.files.isNotEmpty()) }
-            if (shown.isEmpty()) {
-                val done = card()
-                done.addView(tv("Tidak ada sampah besar", 15f, cIce, true))
-                done.addView(tv("Foto, dokumen, dan chat tidak disentuh.", 13f, cMute))
-                homeBox.addView(done, cardLp())
-                fadeUp(done, 1)
-            } else {
-                shown.forEachIndexed { i, item ->
-                    val cc = card()
-                    val row = LinearLayout(this)
-                    row.orientation = LinearLayout.HORIZONTAL
-                    row.gravity = Gravity.CENTER_VERTICAL
-                    val t = LinearLayout(this)
-                    t.orientation = LinearLayout.VERTICAL
-                    t.addView(tv(item.title, 15f, cIce, true))
-                    t.addView(tv(item.sub, 12f, cMute))
-                    row.addView(t, LinearLayout.LayoutParams(0, WC, 1f))
-                    val right = LinearLayout(this)
-                    right.orientation = LinearLayout.VERTICAL
-                    right.gravity = Gravity.END
-                    right.addView(tv(if (item.bytes > 0) fmt(item.bytes) else "", 14f, cIce, true))
-                    right.addView(tv("Aman", 11f, cOk))
-                    row.addView(right)
-                    cc.addView(row)
-                    cc.setOnClickListener { showTab(TAB_CLEAN) }
-                    pressable(cc)
-                    homeBox.addView(cc, cardLp())
-                    fadeUp(cc, i + 1)
-                }
-            }
-        } else {
-            val tip = card()
-            tip.addView(tv("Yang diperiksa", 15f, cIce, true))
-            tip.addView(tv("Cache aplikasi, file kembar, file sementara, APK sisa, dan folder kosong. Foto dan chat tidak disentuh.", 13f, cMute))
-            homeBox.addView(tip, cardLp())
-            fadeUp(tip, 1)
-        }
-
-        ring.sweep(pct, animationsOn())
-        if (animationsOn()) {
-            val n = ValueAnimator.ofFloat(0f, used.toFloat())
-            n.duration = 600
-            n.addUpdateListener { usedTv.text = fmt((it.animatedValue as Float).toLong()) }
-            n.start()
-        }
-    }
-
-    private fun homeCleanConfirm() {
-        val safe = Rules.safeSelection(items)
-        if (safe.isEmpty()) {
-            toast("Tidak ada yang aman dibersihkan")
-            return
-        }
-        val bytes = Rules.cleanable(items)
-        val msg = buildString {
-            if (bytes > 0) {
-                append(fmt(bytes)).append(" dari cache, file kembar, sampah, APK sisa, dan folder kosong.\n\n")
-            } else {
-                append("Folder kosong akan dihapus.\n\n")
-            }
-            append("Satu file asli di tiap grup duplikat tetap disimpan. Foto dan chat tidak disentuh.")
-        }
-        AlertDialog.Builder(this)
-            .setTitle("Bersihkan aman?")
-            .setMessage(msg)
-            .setNegativeButton("Batal", null)
-            .setPositiveButton("Bersihkan") { _, _ ->
-                for (row in items) row.checked = row.key in Rules.SAFE && !row.locked
-                doClean()
-            }
-            .show()
-    }
-
-    // ---------- Pengaturan ----------
-
-    private fun renderSet() {
-        if (!::setBox.isInitialized) return
-        setBox.removeAllViews()
-
-        val c = card()
-        c.addView(tv("Tampilan", 16f, cIce, true))
-        c.addView(tv("Pilih yang paling nyaman di mata.", 13f, cMute))
-        val tr = LinearLayout(this)
-        tr.orientation = LinearLayout.HORIZONTAL
-        THEME_NAMES.forEachIndexed { i, n ->
-            tr.addView(pill(n, themeMode == i) { pickTheme(i) }, lp(0, WC, 1f, 2))
-        }
-        c.addView(tr, lp(MP, WC, 0f, 0).also { it.topMargin = dp(6) })
-        setBox.addView(c, cardLp())
-
-        val a = card()
-        a.addView(tv("Akses", 16f, cIce, true))
-        a.addView(tv(accessLine(), 13f, cMute))
-        a.addView(pill("Ganti mode akses", false) { dialogAkses() }, lp(MP, WC, 0f, 0).also { it.topMargin = dp(8) })
-        setBox.addView(a, cardLp())
-
-        val p = card()
-        p.addView(tv("Izin", 16f, cIce, true))
-        p.addView(
-            tv(
-                if (hasStorage()) "Akses semua file sudah aktif."
-                else "Starshore butuh akses semua file untuk menghapus sampah.", 13f, cMute
-            )
-        )
-        if (!hasStorage()) {
-            p.addView(big("Buka izin") { askStorage() }, lp(MP, WC, 0f, 0).also { it.topMargin = dp(8) })
-        }
-        setBox.addView(p, cardLp())
-
-        val q = card()
-        q.addView(tv("Privasi", 16f, cIce, true))
-        q.addView(tv("Tanpa internet, tanpa iklan, tanpa pelacak. Tidak ada data yang keluar dari HP.", 13f, cMute))
-        setBox.addView(q, cardLp())
-
-        val t = card()
-        t.addView(tv("Tentang", 16f, cIce, true))
-        t.addView(tv("Starshore 1.1.0\nPembersih sampah dan pengecil video.", 13f, cMute))
-        setBox.addView(t, cardLp())
-    }
-
-    private fun accessLine(): String = when (Sh.mode) {
-        Sh.SHIZUKU -> "Shizuku aktif. Cache dalam dan sisa aplikasi bisa dibersihkan."
-        Sh.ROOT -> "Root aktif. Cache dalam dan sisa aplikasi bisa dibersihkan."
-        else -> "Mode biasa. Fitur dasar tetap jalan tanpa Shizuku atau root."
-    }
-
-    private fun pickTheme(t: Int) {
-        if (t == themeMode) return
-        if (Queue.running) {
-            toast("Tunggu kompresi selesai dulu")
-            return
-        }
-        getSharedPreferences("s", 0).edit().putInt("theme", t).apply()
-        recreate()
-    }
-
     // ---------- tab Bersihkan ----------
 
     private fun renderClean() {
         cleanBox.removeAllViews()
-        if (tab == TAB_CLEAN) {
-            val back = pill("‹ Beranda", false) { showTab(TAB_HOME) }
-            cleanBox.addView(back, lp(WC, WC, 0f, 0).also { it.topMargin = dp(4); it.leftMargin = dp(8) })
-        }
         val c = card()
         if (items.isEmpty()) {
             val title = if (cleanMsg.isEmpty()) "Belum dipindai" else cleanMsg
@@ -836,7 +499,6 @@ class MainActivity : Activity() {
                 r.gravity = Gravity.CENTER_VERTICAL
                 r.setPadding(0, dp(6), 0, dp(6))
                 val cb = CheckBox(this)
-                cb.buttonTintList = ColorStateList.valueOf(cStar)
                 cb.isChecked = item.checked
                 cb.isEnabled = !item.locked
                 cb.setOnCheckedChangeListener { _, v ->
@@ -908,7 +570,6 @@ class MainActivity : Activity() {
         cleanOk = false
         cleanMsg = "Memindai... bisa beberapa menit di HP lemot"
         renderClean()
-        renderHome()
         val priv = Sh.mode != Sh.NONE
         io.execute {
             val s = Cleaner.scan()
@@ -968,10 +629,7 @@ class MainActivity : Activity() {
                 corpsePaths = cp.paths
                 items = list
                 cleanMsg = ""
-                cleanOk = false
-                lastScanAt = System.currentTimeMillis()
                 renderClean()
-                renderHome()
             }
         }
     }
@@ -983,7 +641,6 @@ class MainActivity : Activity() {
         if (sel.isEmpty()) return
         busy = true
         updateCleanBtn()
-        renderHome()
         io.execute {
             var freed = 0L
             val notes = ArrayList<String>()
@@ -1026,14 +683,9 @@ class MainActivity : Activity() {
                 busy = false
                 items = emptyList()
                 cleanOk = true
-                lastScanAt = System.currentTimeMillis()
-                cleanMsg = if (freed > 0) {
-                    "Selesai, sekitar " + fmt(freed) + " dibebaskan"
-                } else {
-                    "Selesai, tidak ada file besar yang dihapus"
-                } + (if (notes.isEmpty()) "" else "\n" + notes.joinToString("\n"))
+                cleanMsg = "Selesai, sekitar " + fmt(freed) + " dibebaskan" +
+                    (if (notes.isEmpty()) "" else "\n" + notes.joinToString("\n"))
                 renderClean()
-                renderHome()
             }
         }
     }

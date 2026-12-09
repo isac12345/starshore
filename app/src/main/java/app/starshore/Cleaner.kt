@@ -5,30 +5,6 @@ import java.io.File
 import java.io.FileInputStream
 import java.security.MessageDigest
 
-fun fmt(b: Long): String = when {
-    b >= 1_000_000_000L -> "%.1f GB".format(b / 1e9)
-    b >= 1_000_000L -> "%.0f MB".format(b / 1e6)
-    b >= 1_000L -> "%.0f KB".format(b / 1e3)
-    else -> "$b B"
-}
-
-fun mmss(s: Long): String = "%d:%02d".format(s / 60, s % 60)
-
-class Item(
-    val key: String,
-    val title: String,
-    val sub: String,
-    val bytes: Long,
-    val files: List<File>,
-    var checked: Boolean,
-    val locked: Boolean,
-    val detail: String = ""
-)
-
-class Scan(val files: List<File>, val junk: List<File>, val apks: List<File>, val empty: List<File>)
-class Corpse(val paths: List<String>, val bytes: Long, val detail: String)
-class Analysis(val folders: List<Pair<String, Long>>, val big: List<File>, val total: Long)
-
 object Cleaner {
     val root: File = Environment.getExternalStorageDirectory()
 

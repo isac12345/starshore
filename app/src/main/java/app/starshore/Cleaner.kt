@@ -199,12 +199,10 @@ object Cleaner {
         "/data/user_de"
     ).distinct()
 
-    private fun safeToDelete(f: File): Boolean {
-        // Symlink terdeteksi tanpa java.nio.file supaya tetap jalan di Android 7.0 (API 24)
-        val c = try { f.canonicalPath } catch (e: Exception) { return false }
-        if (c != f.absolutePath) return false
-        return OK_ROOTS.any { c == it || c.startsWith(it + "/") }
-    }
+    /** Penjaga path bersama: dipakai Cleaner dan Trash untuk semua aksi destruktif. */
+    val guard = PathGuard(OK_ROOTS)
+
+    private fun safeToDelete(f: File): Boolean = guard.isSafe(f)
 
     fun delete(l: List<File>): Long {
         var freed = 0L

@@ -799,10 +799,6 @@ class MainActivity : Activity() {
             toast("Tunggu kompresi selesai dulu")
             return
         }
-        if (busy) {
-            toast("Tunggu pemeriksaan selesai dulu")
-            return
-        }
         getSharedPreferences("s", 0).edit().putInt("theme", t).apply()
         recreate()
     }

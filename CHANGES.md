@@ -1,5 +1,15 @@
 # CHANGES - Starshore
 
+## v1.1.0
+
+- New Beranda: a storage ring with real used and free space, the space that can be freed, and one safe clean button.
+- Bottom navigation: Beranda, Kompres, Penyimpanan, Atur.
+- Three themes: Terang, Gelap, AMOLED. The old dark sci-fi art is gone.
+- Calmer cards, staggered entrance animation, and a ring that fills when the screen opens.
+- Theme choice is saved.
+- The clean engine is unchanged: one original per duplicate group is kept, and only safe junk is selected.
+- Tip: "Bersihkan aman" never includes photos or chat media.
+
 ## v1.0.0 (first release)
 
 - Scan shared storage, show the list with sizes, and let you tick what to delete.

@@ -1,12 +1,13 @@
-Starshore v1.0.0
+Starshore 1.1.0
 
-First release: a junk cleaner and video compressor in one small app.
+A new home screen, and a calmer look.
 
-- You choose which files to delete. Nothing is ever deleted automatically.
-- Duplicates are matched by file content, and one original per group always stays.
-- Compression uses the hardware encoder, so it is fast and the APK stays small.
-- No internet permission, no ads, nothing leaves your device.
+- Beranda shows real storage use in a ring, plus the space you can free.
+- One "Bersihkan aman" button picks only safe junk. One original in every duplicate group is always kept.
+- Bottom navigation: Beranda, Kompres, Penyimpanan, Atur.
+- Three themes: Terang, Gelap, and AMOLED. Your choice is saved.
+- New ring animation, staggered cards, and button press feedback. Animations follow the Android "remove animations" setting.
+- All existing tools are still here: video compression, duplicate scan, file analysis, and one-handed cache cleaning with Shizuku or root.
+- No internet, no ads, no trackers.
 
-Warning: deletion is permanent and there is no trash bin. Read the list first, and try it on a
-folder you do not care about before a big clean. Cleaning inside other apps needs Shizuku or root.
-SHA256SUMS.txt is attached so you can check the download. Android 7.0 or newer.
+Install: download the APK below, open it, allow installation from this source, then grant all-files access when Starshore asks (Android 11 and newer).

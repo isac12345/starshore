@@ -10,6 +10,8 @@ Android 7.0+ - no ads - no internet
 
 | | |
 |---|---|
+| **Beranda** | A storage ring with real used and free space, the space you can free, and one safe clean button. |
+| **Themes** | Terang, Gelap, and AMOLED. |
 | **Scan** | Lists what it found with sizes. You tick what to delete, then press Bersihkan. |
 | **Duplicates** | Matched by file content, not by name. One original per group is always kept. |
 | **Junk** | Temp files, logs, thumbnails, cache folders, gallery trash, leftover APKs, empty folders. |

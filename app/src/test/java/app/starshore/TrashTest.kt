@@ -262,6 +262,54 @@ class TrashTest {
     }
 
     @Test
+    fun sameFileTwiceInOneCallMovesOnceAndReportsOneFailure() {
+        val e = Env()
+        val f = e.file("a.txt", "abc")
+        val t = e.trash()
+        val r = t.moveToTrash(listOf(f, f))
+        assertEquals(1, r.moved.size)
+        assertEquals(1, r.failed.size)
+        assertEquals(1, t.count())
+        t.restoreAll()
+        assertEquals("abc", f.readText())
+    }
+
+    @Test
+    fun partialFailureInsideOneChunkOnlyDropsFailedEntries() {
+        val e = Env()
+        val good = (1..5).map { e.file("g$it.txt", "ok$it") }
+        val bad = (1..3).map { e.file("bad$it.txt", "no$it") }
+        val t = e.trash(
+            mover = { a, b -> if (a.name.startsWith("bad")) false else a.renameTo(b) },
+            copier = { a, b -> if (a.name.startsWith("bad")) throw java.io.IOException("x") else Trash.copyFile(a, b) }
+        )
+        val r = t.moveToTrash(good + bad)
+        assertEquals(5, r.moved.size)
+        assertEquals(3, r.failed.size)
+        assertEquals(5, t.count())
+        for (b in bad) assertTrue(b.exists())
+        for (g in good) assertFalse(g.exists())
+        val t2 = e.trash()
+        assertEquals(5, t2.count())
+        t2.restoreAll()
+        for ((i, g) in good.withIndex()) assertEquals("ok${i + 1}", g.readText())
+    }
+
+    @Test
+    fun largeBatchSpansSeveralChunksAndStaysFast() {
+        val e = Env()
+        val files = (1..2500).map { e.file("thumbs/t$it.dat", "d") }
+        val t = e.trash()
+        val start = System.nanoTime()
+        val r = t.moveToTrash(files)
+        val ms = (System.nanoTime() - start) / 1_000_000
+        assertEquals(2500, r.moved.size)
+        assertEquals(2500, t.count())
+        assertTrue("terlalu lambat: $ms ms", ms < 20_000)
+        assertEquals(2500, t.restoreAll().restored.size)
+    }
+
+    @Test
     fun dotNomediaIsCreated() {
         val e = Env()
         val f = e.file("a.txt", "abc")

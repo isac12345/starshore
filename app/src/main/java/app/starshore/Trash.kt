@@ -65,25 +65,31 @@ class Trash(
         val moved = ArrayList<TrashEntry>()
         val failed = ArrayList<TrashFailure>()
         val known = load().map { it.id }.toHashSet()
+        val valid = ArrayList<Pair<File, TrashEntry>>()
         for (f in files) {
             val reason = rejectReason(f)
             if (reason != null) {
                 failed.add(TrashFailure(f.path, reason))
                 continue
             }
-            val size = f.length()
-            val id = newId(known)
-            val entry = TrashEntry(id, f.absolutePath, size, now())
-            val dest = File(filesDir, id)
-            append(entry) // dicatat dulu, baru dipindah
-            val ok = try { transfer(f, dest) } catch (e: Exception) { false }
-            if (ok) {
-                moved.add(entry)
-            } else {
-                dest.delete()
-                removeFromIndex(setOf(id))
-                failed.add(TrashFailure(f.path, "gagal dipindah ke sampah"))
+            valid.add(Pair(f, TrashEntry(newId(known), f.absolutePath, f.length(), now())))
+        }
+        // Per kelompok: catat ke index dulu (satu tulisan), baru pindahkan filenya.
+        for (chunk in valid.chunked(CHUNK)) {
+            index.appendText(chunk.joinToString("") { line(it.second) })
+            val bad = HashSet<String>()
+            for ((f, entry) in chunk) {
+                val dest = File(filesDir, entry.id)
+                val ok = try { transfer(f, dest) } catch (e: Exception) { false }
+                if (ok) {
+                    moved.add(entry)
+                } else {
+                    dest.delete()
+                    bad.add(entry.id)
+                    failed.add(TrashFailure(f.path, "gagal dipindah ke sampah"))
+                }
             }
+            if (bad.isNotEmpty()) removeFromIndex(bad)
         }
         return TrashResult(moved, failed)
     }
@@ -219,10 +225,6 @@ class Trash(
 
     private fun line(e: TrashEntry) = "${e.id}\t${e.deletedAt}\t${e.size}\t${enc(e.originalPath)}\n"
 
-    private fun append(e: TrashEntry) {
-        index.appendText(line(e))
-    }
-
     /** Baca index; baris rusak dan entri yang file-nya sudah tidak ada dilewati. */
     private fun load(): List<TrashEntry> {
         if (!index.isFile) return emptyList()
@@ -258,6 +260,8 @@ class Trash(
     }
 
     companion object {
+        private const val CHUNK = 200
+
         fun copyFile(a: File, b: File) {
             FileInputStream(a).use { ins ->
                 FileOutputStream(b).use { out ->

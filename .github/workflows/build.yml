@@ -61,7 +61,10 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-        run: echo "$KEYSTORE_BASE64" | base64 -d > app/keystore.jks
+        run: |
+          set -eu
+          echo "$KEYSTORE_BASE64" | base64 -d > app/keystore.jks
+          test -s app/keystore.jks || { echo "::error::keystore.jks kosong setelah decode; batalkan rilis"; exit 1; }
 
       - name: Tes unit
         run: gradle testDebugUnitTest --no-daemon --stacktrace

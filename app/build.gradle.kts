@@ -29,11 +29,17 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // CI: kunci rilis sendiri dari secrets; tanpa secret kosong: debug key.
-            // PENTING: cek string kosong, bukan hanya null. GitHub memberi string kosong
-            // untuk secret yang belum diisi, dan itu membuat Gradle mencari keystore yang tidak ada.
+            // Kunci rilis hanya dipakai bila password terisi (bukan string kosong) DAN file keystore ada.
+            // Cabang biasa (bukan tag) tanpa keystore: pakai kunci debug supaya APK uji tetap jadi.
+            // Build tag v*: wajib kunci rilis; kalau tidak lengkap, gagalkan build (jangan rilis APK debug-signed).
             val ksPass = System.getenv("KEYSTORE_PASSWORD")
-            signingConfig = if (!ksPass.isNullOrBlank()) {
+            val ksFile = file("keystore.jks")
+            val canRelease = !ksPass.isNullOrBlank() && ksFile.exists()
+            val isTag = (System.getenv("GITHUB_REF") ?: "").startsWith("refs/tags/v")
+            if (isTag && !canRelease) {
+                throw GradleException("Build tag rilis butuh keystore.jks dan KEYSTORE_PASSWORD; tidak boleh rilis dengan kunci debug")
+            }
+            signingConfig = if (canRelease) {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")

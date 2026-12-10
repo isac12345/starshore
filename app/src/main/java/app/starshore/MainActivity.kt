@@ -44,6 +44,11 @@ private const val MP = ViewGroup.LayoutParams.MATCH_PARENT
 private const val WC = ViewGroup.LayoutParams.WRAP_CONTENT
 
 class MainActivity : Activity() {
+    companion object {
+        /** Dikirim tombol cepat panel pengaturan: buka tab Bersihkan lalu pindai. */
+        const val ACTION_SCAN = "app.starshore.action.SCAN"
+    }
+
     private val io = Executors.newSingleThreadExecutor()
     private val thumbIo = Executors.newSingleThreadExecutor()
     private val ui = Handler(Looper.getMainLooper())
@@ -342,6 +347,7 @@ class MainActivity : Activity() {
             trash.purgeExpired()
             refreshTrashInfo()
         }
+        handleLaunchIntent(intent)
         renderClean()
         renderSettings()
         renderAna()
@@ -352,6 +358,7 @@ class MainActivity : Activity() {
 
     /** Hitung isi Sampah (jalankan di thread background), lalu perbarui kartu di tab Bersihkan. */
     private fun refreshTrashInfo() {
+        SpaceWidget.refreshAll(applicationContext)
         val n = trash.count()
         val b = trash.usedBytes()
         ui.post {
@@ -373,6 +380,20 @@ class MainActivity : Activity() {
             }
             ui.postDelayed(this, 500)
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleLaunchIntent(intent)
+    }
+
+    /** Tombol cepat panel pengaturan: buka tab Bersihkan dan pindai. Tidak menghapus apa pun. */
+    private fun handleLaunchIntent(intent: Intent?) {
+        if (intent?.action != ACTION_SCAN) return
+        intent.action = null // jangan memindai lagi saat layar diputar atau dibuka ulang
+        showTab(0)
+        if (!busy && items.isEmpty()) doScan()
     }
 
     override fun onResume() {

@@ -66,6 +66,9 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > app/keystore.jks
           test -s app/keystore.jks || { echo "::error::keystore.jks kosong setelah decode; batalkan rilis"; exit 1; }
 
+      - name: Tes skrip gfxinfo
+        run: sh tools/test-gfxinfo.sh
+
       - name: Tes unit
         run: gradle testDebugUnitTest --no-daemon --stacktrace
 

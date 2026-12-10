@@ -64,3 +64,19 @@ Android 7.0+ - no ads - no internet
 - Not tested on every phone. Some ROMs block TRIM or system log access; when that happens Starshore says
   it was skipped instead of failing.
 - Release APKs are signed with the project key, while CI artifacts from a normal push are debug-signed.
+
+## Widget and quick tile
+
+- Add the widget "Ruang bebas" from the home screen widget list: free space, usage bar, and a button that opens the app.
+- Add the "Bersihkan" tile from the Quick Settings editor. Tapping it opens the Bersihkan tab and scans.
+  It never deletes by itself.
+
+## Measuring smoothness
+
+Run from adb shell (or any shell that may call `dumpsys`):
+
+    sh tools/gfxinfo.sh reset
+    # use the app for 30-60 seconds: scroll, switch tabs, scan
+    sh tools/gfxinfo.sh check        # passes at 5% jank or less, needs at least 100 frames
+
+`sh tools/test-gfxinfo.sh` tests the script itself with fake `dumpsys` output.

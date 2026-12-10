@@ -28,6 +28,29 @@
             </intent-filter>
         </activity>
 
+        <receiver
+            android:name=".SpaceWidget"
+            android:exported="true"
+            android:label="Ruang bebas">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_space_info" />
+        </receiver>
+
+        <service
+            android:name=".CleanTile"
+            android:exported="true"
+            android:icon="@drawable/ic_tile"
+            android:label="Bersihkan"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <service
             android:name=".KeepAlive"
             android:exported="false"

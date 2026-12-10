@@ -13,6 +13,11 @@
 - Leftover app folders ask for confirmation first, because they are removed permanently.
 - Shared PathGuard (no symlinks, inside the allowed roots) for Cleaner and Trash.
 - Three themes defined (Terang, Gelap, AMOLED) with contrast tests; not yet applied to the screens.
+- Home screen widget "Ruang bebas": free space, usage bar, and an Open button. It refreshes every 30 minutes and
+  after every clean, restore, or trash-empty. It never deletes anything.
+- Quick Settings tile "Bersihkan": opens Starshore on the Bersihkan tab and scans. Deleting still needs a tap in
+  the app (Bersihkan aman); the tile never cleans by itself.
+- tools/gfxinfo.sh: measures jank with dumpsys gfxinfo (reset, use the app, check; passes at 5% jank or less).
 - JVM unit tests (Trash, PathGuard, Rules, Theme, Format) run in CI before the build.
 
 ## v1.0.0 (first release)

@@ -69,6 +69,11 @@ class MainActivity : Activity() {
     private var shownStamp = 0L
     private var seeking = false
     private var previewJob: Compressor.Job? = null
+    private val trash by lazy { Trash(File(getExternalFilesDir(null) ?: filesDir, "trash"), Cleaner.guard) }
+    private var lastTrashIds: List<String> = emptyList()
+    private var trashN = 0
+    private var trashB = 0L
+    private val cWarn = Color.parseColor("#FBBF24")
 
     private val tabBtns = ArrayList<Button>()
     private lateinit var modeTv: TextView
@@ -333,12 +338,27 @@ class MainActivity : Activity() {
             }
         }
 
+        io.execute {
+            trash.purgeExpired()
+            refreshTrashInfo()
+        }
         renderClean()
         renderSettings()
         renderAna()
         updateEst()
         refreshMode("")
         showTab(0)
+    }
+
+    /** Hitung isi Sampah (jalankan di thread background), lalu perbarui kartu di tab Bersihkan. */
+    private fun refreshTrashInfo() {
+        val n = trash.count()
+        val b = trash.usedBytes()
+        ui.post {
+            trashN = n
+            trashB = b
+            if (!busy) renderClean()
+        }
     }
 
     private val posRun = object : Runnable {
@@ -480,8 +500,9 @@ class MainActivity : Activity() {
             c.addView(tv(title, 16f, if (cleanOk) cOk else cIce, true))
             c.addView(
                 tv(
-                    "Yang dihapus beneran: duplikat, file sementara dan log, APK sisa, folder kosong, " +
-                        "sisa aplikasi yang sudah dihapus. Hasil pindai ditampilkan dulu, kamu yang pilih.", 13f, cMute
+                    "Yang dibersihkan otomatis hanya yang aman: file sementara dan log, APK sisa yang sudah terpasang, " +
+                        "folder kosong. Duplikat, sisa aplikasi, dan APK yang belum terpasang kamu periksa dulu. " +
+                        "File yang dihapus disimpan di Sampah selama 7 hari.", 13f, cMute
                 )
             )
             val b = big(if (busy) "Tunggu sebentar..." else if (cleanMsg.isEmpty()) "Pindai sekarang" else "Pindai lagi") {
@@ -490,6 +511,10 @@ class MainActivity : Activity() {
             b.isEnabled = !busy
             cleanBtn = null
             c.addView(b, lp(MP, WC, 0f, 0).also { it.topMargin = dp(12) })
+            if (lastTrashIds.isNotEmpty() && !busy) {
+                val u = pill("Urungkan terakhir (${lastTrashIds.size} file)", false) { doRestore(lastTrashIds.toSet()) }
+                c.addView(u, lp(MP, WC, 0f, 0).also { it.topMargin = dp(8) })
+            }
         } else {
             c.addView(tv("Hasil pindai", 16f, cIce, true))
             c.addView(tv("Ketuk nama untuk lihat daftar.", 12f, cMute))
@@ -510,17 +535,87 @@ class MainActivity : Activity() {
                 t.orientation = LinearLayout.VERTICAL
                 t.addView(tv(item.title, 15f, if (item.locked) cMute else cIce, true))
                 t.addView(tv(item.sub, 12f, cMute))
+                val risk = Rules.riskOf(item.key)
+                t.addView(tv(risk.mark + " " + risk.label, 11f, if (risk == Risk.GREEN) cOk else cWarn))
                 t.setOnClickListener { showFiles(item) }
                 r.addView(t, LinearLayout.LayoutParams(0, WC, 1f))
                 r.addView(tv(if (item.bytes > 0) fmt(item.bytes) else "-", 14f, cIce))
                 c.addView(r)
             }
-            val b = big("Bersihkan") { doClean() }
+            if (Rules.safeSelection(items).isNotEmpty()) {
+                val sb = big("Bersihkan aman " + fmt(Rules.cleanable(items))) { doClean(Rules.safeSelection(items)) }
+                sb.isEnabled = !busy
+                c.addView(sb, lp(MP, WC, 0f, 0).also { it.topMargin = dp(12) })
+                c.addView(tv("Hanya yang bertanda ${Risk.GREEN.mark} ${Risk.GREEN.label}. Yang bertanda ! kamu periksa dulu.", 12f, cMute))
+            }
+            val b = big("Bersihkan pilihan") { doClean(items.filter { it.checked && !it.locked }) }
             cleanBtn = b
             c.addView(b, lp(MP, WC, 0f, 0).also { it.topMargin = dp(12) })
             updateCleanBtn()
         }
         cleanBox.addView(c, cardLp())
+        if (trashN > 0) {
+            val t = card()
+            t.addView(tv("Sampah Starshore", 16f, cIce, true))
+            t.addView(
+                tv(
+                    "$trashN file, ${fmt(trashB)}. Dihapus otomatis setelah 7 hari. " +
+                        "Ruang baru terasa lega setelah sampah dikosongkan.", 12f, cMute
+                )
+            )
+            val rb = pill("Pulihkan semua", false) { doRestore(null) }
+            rb.isEnabled = !busy
+            t.addView(rb, lp(MP, WC, 0f, 0).also { it.topMargin = dp(8) })
+            val eb = pill("Kosongkan sampah (${fmt(trashB)})", false) { confirmEmptyTrash() }
+            eb.isEnabled = !busy
+            t.addView(eb, lp(MP, WC, 0f, 0).also { it.topMargin = dp(8) })
+            cleanBox.addView(t, cardLp())
+        }
+    }
+
+    private fun doRestore(ids: Set<String>?) {
+        if (busy) return
+        busy = true
+        io.execute {
+            val r = trash.restoreAll(ids)
+            if (r.restored.isNotEmpty()) {
+                MediaScannerConnection.scanFile(this, r.restored.take(400).toTypedArray(), null, null)
+            }
+            ui.post {
+                busy = false
+                lastTrashIds = emptyList()
+                items = emptyList()
+                cleanOk = r.failed.isEmpty()
+                cleanMsg = "${r.restored.size} file dipulihkan" +
+                    (if (r.failed.isEmpty()) "" else ", ${r.failed.size} gagal dipulihkan")
+                renderClean()
+            }
+            refreshTrashInfo()
+        }
+    }
+
+    private fun confirmEmptyTrash() {
+        if (busy) return
+        AlertDialog.Builder(this)
+            .setTitle("Kosongkan sampah?")
+            .setMessage("$trashN file (${fmt(trashB)}) dihapus permanen dan tidak bisa dipulihkan lagi.")
+            .setPositiveButton("Kosongkan") { _, _ ->
+                busy = true
+                io.execute {
+                    val freed = trash.purge()
+                    ui.post {
+                        busy = false
+                        lastTrashIds = emptyList()
+                        items = emptyList()
+                        cleanOk = true
+                        cleanMsg = "Sampah dikosongkan, ${fmt(freed)} dibebaskan"
+                        renderClean()
+                    }
+                    refreshTrashInfo()
+                }
+            }
+            .setNegativeButton("Batal", null)
+            .show()
     }
 
     private fun updateCleanBtn() {
@@ -533,7 +628,7 @@ class MainActivity : Activity() {
                 any = true
             }
         }
-        b.text = if (total > 0) "Bersihkan " + fmt(total) else "Bersihkan"
+        b.text = if (total > 0) "Bersihkan pilihan " + fmt(total) else "Bersihkan pilihan"
         b.isEnabled = any && !busy
         b.alpha = if (b.isEnabled) 1f else 0.5f
     }
@@ -602,11 +697,22 @@ class MainActivity : Activity() {
                     Cleaner.size(s.junk), s.junk, s.junk.isNotEmpty(), s.junk.isEmpty()
                 )
             )
+            val probe = ApkProbe(packageManager)
+            val apkSplit = ApkRules.split(s.apks, { probe.inspect(it) }, { probe.installedVersion(it) })
+            val apkLeft = apkSplit.first
+            val apkOther = apkSplit.second
             list.add(
                 Item(
-                    "apk", "APK sisa",
-                    if (s.apks.isEmpty()) "Tidak ada" else "${s.apks.size} file .apk",
-                    Cleaner.size(s.apks), s.apks, s.apks.isNotEmpty(), s.apks.isEmpty()
+                    "apk", "APK sisa (sudah terpasang)",
+                    if (apkLeft.isEmpty()) "Tidak ada" else "${apkLeft.size} file .apk, aplikasinya sudah terpasang",
+                    Cleaner.size(apkLeft), apkLeft, apkLeft.isNotEmpty(), apkLeft.isEmpty()
+                )
+            )
+            list.add(
+                Item(
+                    "apknew", "APK belum terpasang",
+                    if (apkOther.isEmpty()) "Tidak ada" else "${apkOther.size} file .apk. Mungkin masih kamu perlukan, periksa dulu",
+                    Cleaner.size(apkOther), apkOther, false, apkOther.isEmpty()
                 )
             )
             list.add(
@@ -624,6 +730,7 @@ class MainActivity : Activity() {
                     0L, emptyList(), priv, !priv
                 )
             )
+            for (x in list) x.checked = Rules.defaultChecked(x.key, !x.locked && Rules.hasWork(x))
             ui.post {
                 busy = false
                 corpsePaths = cp.paths
@@ -634,15 +741,28 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun doClean() {
-        if (busy) return
-        val sel = ArrayList<Item>()
-        for (item in items) if (item.checked && !item.locked) sel.add(item)
-        if (sel.isEmpty()) return
+    private fun doClean(sel: List<Item>, confirmed: Boolean = false) {
+        if (busy || sel.isEmpty()) return
+        val corpse = sel.firstOrNull { it.key == "corpse" }
+        if (corpse != null && !confirmed) {
+            AlertDialog.Builder(this)
+                .setTitle("Hapus sisa aplikasi?")
+                .setMessage(
+                    "Folder sisa aplikasi (${fmt(corpse.bytes)}) dihapus permanen dan TIDAK masuk Sampah. " +
+                        "Ketuk nama di daftar dulu kalau mau melihat isinya."
+                )
+                .setPositiveButton("Hapus permanen") { _, _ -> doClean(sel, true) }
+                .setNegativeButton("Batal", null)
+                .show()
+            return
+        }
         busy = true
         updateCleanBtn()
         io.execute {
             var freed = 0L
+            var toTrash = 0L
+            var failed = 0
+            val trashedIds = ArrayList<String>()
             val notes = ArrayList<String>()
             val paths = ArrayList<String>()
             for (item in sel) {
@@ -671,22 +791,36 @@ class MainActivity : Activity() {
                     }
                     "empty" -> Cleaner.deleteDirs(item.files)
                     else -> {
-                        freed += Cleaner.delete(item.files)
-                        for (f in item.files) if (paths.size < 400) paths.add(f.path)
+                        // File biasa dipindah ke Sampah (bisa diurungkan), bukan dihapus permanen.
+                        val r = trash.moveToTrash(item.files)
+                        toTrash += r.bytes
+                        failed += r.failed.size
+                        for (e in r.moved) {
+                            trashedIds.add(e.id)
+                            if (paths.size < 400) paths.add(e.originalPath)
+                        }
                     }
                 }
             }
             if (paths.isNotEmpty()) {
                 MediaScannerConnection.scanFile(this, paths.toTypedArray(), null, null)
             }
+            val parts = ArrayList<String>()
+            if (freed > 0) parts.add("sekitar " + fmt(freed) + " dibebaskan")
+            if (trashedIds.isNotEmpty()) {
+                parts.add("${trashedIds.size} file (${fmt(toTrash)}) dipindah ke Sampah, bisa diurungkan 7 hari")
+            }
+            if (failed > 0) parts.add("$failed file gagal dipindah dan dibiarkan")
             ui.post {
                 busy = false
                 items = emptyList()
-                cleanOk = true
-                cleanMsg = "Selesai, sekitar " + fmt(freed) + " dibebaskan" +
+                lastTrashIds = trashedIds
+                cleanOk = failed == 0
+                cleanMsg = "Selesai" + (if (parts.isEmpty()) "" else ": " + parts.joinToString(", ")) +
                     (if (notes.isEmpty()) "" else "\n" + notes.joinToString("\n"))
                 renderClean()
             }
+            refreshTrashInfo()
         }
     }
 
@@ -752,7 +886,7 @@ class MainActivity : Activity() {
         resCard.addView(cinfo)
         decideBox = LinearLayout(this)
         decideBox.orientation = LinearLayout.HORIZONTAL
-        decideBox.addView(big("Hapus file asli") { deleteOriginals() }, lp(0, WC, 1f, 3))
+        decideBox.addView(big("Asli ke Sampah") { deleteOriginals() }, lp(0, WC, 1f, 3))
         decideBox.addView(big("Simpan keduanya") { keepBoth() }, lp(0, WC, 1f, 3))
         resCard.addView(decideBox, lp(MP, WC, 0f, 0).also { it.topMargin = dp(10) })
         compBox.addView(resCard, cardLp())
@@ -1169,28 +1303,45 @@ class MainActivity : Activity() {
     }
 
     private fun deleteOriginals() {
-        val paths = ArrayList<String>()
-        var saved = 0L
-        for (p in Queue.done) {
-            val src = p.first
-            val out = p.second
-            val target = File(src.parentFile, src.nameWithoutExtension + ".mp4")
-            val sp = src.path
-            val gain = src.length() - out.length()
-            if (src.delete()) {
-                saved += gain
-                paths.add(sp)
-                if (out.renameTo(target)) paths.add(target.path)
+        val jobs = ArrayList(Queue.done)
+        if (jobs.isEmpty() || busy) return
+        busy = true
+        io.execute {
+            val paths = ArrayList<String>()
+            var moved = 0L
+            var failed = 0
+            for (p in jobs) {
+                val src = p.first
+                val out = p.second
+                val target = File(src.parentFile, src.nameWithoutExtension + ".mp4")
+                val sp = src.path
+                val gain = src.length() - out.length()
+                // File asli dipindah ke Sampah (bisa dipulihkan 7 hari), bukan dihapus permanen.
+                if (trash.moveToTrash(listOf(src)).moved.isNotEmpty()) {
+                    moved += gain
+                    paths.add(sp)
+                    if (out.renameTo(target)) paths.add(target.path)
+                } else {
+                    failed++
+                }
             }
+            if (paths.isNotEmpty()) MediaScannerConnection.scanFile(this, paths.toTypedArray(), null, null)
+            ui.post {
+                val gone = HashSet<String>()
+                for (p in jobs) if (!p.first.exists()) gone.add(p.first.path)
+                val keep = ArrayList<Vid>()
+                for (v in vids) if (!gone.contains(v.f.path)) keep.add(v)
+                vids = keep
+                busy = false
+                finishDecision(
+                    "File asli dipindah ke Sampah (7 hari). Hasil kompres memakai nama file asli. " +
+                        "Kosongkan Sampah di tab Bersihkan untuk benar-benar menghemat ${fmt(moved)}." +
+                        (if (failed > 0) " $failed file asli gagal dipindah dan dibiarkan." else "")
+                )
+                renderList()
+            }
+            refreshTrashInfo()
         }
-        if (paths.isNotEmpty()) MediaScannerConnection.scanFile(this, paths.toTypedArray(), null, null)
-        val gone = HashSet<String>()
-        for (p in Queue.done) if (!p.first.exists()) gone.add(p.first.path)
-        val keep = ArrayList<Vid>()
-        for (v in vids) if (!gone.contains(v.f.path)) keep.add(v)
-        vids = keep
-        finishDecision("File asli dihapus, hemat ${fmt(saved)}. Hasil kompres memakai nama file asli.")
-        renderList()
     }
 
     private fun keepBoth() {
@@ -1272,20 +1423,30 @@ class MainActivity : Activity() {
     private fun confirmDelete(f: File) {
         AlertDialog.Builder(this)
             .setTitle(f.name)
-            .setMessage(f.path.removePrefix(Cleaner.root.path) + "\n" + fmt(f.length()) + "\n\nHapus file ini?")
-            .setPositiveButton("Hapus") { _, _ ->
+            .setMessage(
+                f.path.removePrefix(Cleaner.root.path) + "\n" + fmt(f.length()) +
+                    "\n\nPindahkan file ini ke Sampah? Bisa dipulihkan selama 7 hari dari tab Bersihkan."
+            )
+            .setPositiveButton("Pindahkan") { _, _ ->
                 val path = f.path
-                if (f.delete()) {
-                    MediaScannerConnection.scanFile(this, arrayOf(path), null, null)
-                    val a = ana
-                    if (a != null) {
-                        val nb = ArrayList<File>()
-                        for (x in a.big) if (x.path != path) nb.add(x)
-                        ana = Analysis(a.folders, nb, a.total)
+                io.execute {
+                    val ok = trash.moveToTrash(listOf(f)).moved.isNotEmpty()
+                    if (ok) MediaScannerConnection.scanFile(this, arrayOf(path), null, null)
+                    ui.post {
+                        if (ok) {
+                            val a = ana
+                            if (a != null) {
+                                val nb = ArrayList<File>()
+                                for (x in a.big) if (x.path != path) nb.add(x)
+                                ana = Analysis(a.folders, nb, a.total)
+                            }
+                            renderAna()
+                            toast("Dipindah ke Sampah")
+                        } else {
+                            toast("Gagal memindahkan")
+                        }
                     }
-                    renderAna()
-                } else {
-                    toast("Gagal menghapus")
+                    refreshTrashInfo()
                 }
             }
             .setNegativeButton("Batal", null)

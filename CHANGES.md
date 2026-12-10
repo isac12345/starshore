@@ -1,5 +1,20 @@
 # CHANGES - Starshore
 
+## Unreleased (Fase 1, safety foundation)
+
+- New Trash with undo: cleaned files, big files from Analisis, and originals after a compress are moved to a
+  Trash for 7 days instead of being deleted. Restore never overwrites an existing file. Moves across volumes
+  are copied and verified (size and SHA-256) before the original is removed.
+- New Bersihkan aman: one button that only takes green items. Yellow items (duplicates, app leftovers, APKs
+  that are not installed, logs, TRIM) are never ticked automatically. Each row shows a mark and a label, not
+  only a color.
+- Leftover APKs are now split: APKs of apps that are already installed (green) and APKs that are not installed
+  or newer than the installed app (yellow, unticked).
+- Leftover app folders ask for confirmation first, because they are removed permanently.
+- Shared PathGuard (no symlinks, inside the allowed roots) for Cleaner and Trash.
+- Three themes defined (Terang, Gelap, AMOLED) with contrast tests; not yet applied to the screens.
+- JVM unit tests (Trash, PathGuard, Rules, Theme, Format) run in CI before the build.
+
 ## v1.0.0 (first release)
 
 - Scan shared storage, show the list with sizes, and let you tick what to delete.

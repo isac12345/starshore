@@ -40,12 +40,16 @@ Android 7.0+ - no ads - no internet
 
 ## Warnings
 
-- Deletion is permanent. There is no trash bin and no undo for a deleted file.
+- Files you clean (duplicates, temp files, leftover APKs, big files from Analisis, originals after a
+  compress) go to the Starshore Trash for 7 days and can be restored from the Bersihkan tab. Space is only
+  freed once the Trash is emptied (manually, or automatically after 7 days).
+- These are still permanent: app cache, leftovers of uninstalled apps (asked to confirm first), and empty folders.
+- "Bersihkan aman" only picks green items: temp files and logs, leftover APKs of apps that are already
+  installed, empty folders, and app cache. Duplicates, app leftovers, APKs that are not installed, logs and
+  TRIM are never ticked for you.
 - Read the list first. If you are not sure about an item, do not tick it.
-- Try it on a test folder before a big clean.
-- Every deletion needs a tick from you and one tap on the Bersihkan button. Nothing is deleted automatically.
-- Compressing only removes the original when you tap Hapus file asli. A result that is not smaller is
-  discarded and the original is kept.
+- Compressing only moves the original to the Trash when you tap Asli ke Sampah. A result that is not
+  smaller is discarded and the original is kept.
 - Without Shizuku or root, the app only cleans cache under `Android/data` and `Android/media`.
 
 ## Privacy

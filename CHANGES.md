@@ -18,6 +18,15 @@
 - Quick Settings tile "Bersihkan": opens Starshore on the Bersihkan tab and scans. Deleting still needs a tap in
   the app (Bersihkan aman); the tile never cleans by itself.
 - tools/gfxinfo.sh: measures jank with dumpsys gfxinfo (reset, use the app, check; passes at 5% jank or less).
+- New Shorekeeper look: navy night, ice blue, butterfly gold (Shore palette, contrast tested). Gold primary
+  buttons with dark text, outlined secondary buttons, gold active tab. New art (banner, background, onboarding)
+  from docs/art; images are decoded at screen size, not full resolution.
+- Slimmer header: banner 96 dp, one row with logo, title, and a single mode chip (the duplicate mode text is gone).
+- Tab content no longer inherits the scroll position of the previous tab.
+- Bersihkan tab: one short line plus an "Apa yang aman?" dialog instead of a wall of text; big headline with the
+  amount that can be freed.
+- Animations driven by Choreographer (they keep running when the system animation scale is 0): tab change,
+  button press, headline count-up. They only change alpha, translation, and scale.
 - JVM unit tests (Trash, PathGuard, Rules, Theme, Format) run in CI before the build.
 
 ## v1.0.0 (first release)

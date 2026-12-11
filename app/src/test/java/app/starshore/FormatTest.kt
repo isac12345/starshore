@@ -26,4 +26,14 @@ class FormatTest {
         assertEquals("1:05", mmss(65))
         assertEquals("12:00", mmss(720))
     }
+
+    @Test
+    fun sampleSizeNeverShrinksBelowRequest() {
+        assertEquals(1, ImageMath.sampleSize(736, 1298, 540, 1200))
+        assertEquals(2, ImageMath.sampleSize(1080, 2400, 540, 1200))
+        assertEquals(4, ImageMath.sampleSize(4000, 3000, 540, 400))
+        assertEquals(1, ImageMath.sampleSize(100, 100, 540, 400))
+        assertEquals(1, ImageMath.sampleSize(0, 0, 540, 400))
+        assertEquals(1, ImageMath.sampleSize(736, 244, 540, 168))
+    }
 }

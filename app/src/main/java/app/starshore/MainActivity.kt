@@ -53,13 +53,13 @@ class MainActivity : Activity() {
     private val thumbIo = Executors.newSingleThreadExecutor()
     private val ui = Handler(Looper.getMainLooper())
 
-    private val cInk = Color.parseColor("#060A1C")
-    private val cPanel = Color.parseColor("#0E1A42")
-    private val cStar = Color.parseColor("#5B8CFF")
-    private val cIce = Color.parseColor("#D6E9FF")
-    private val cMute = Color.parseColor("#8FA4D4")
-    private val cLine = Color.parseColor("#1F2F66")
-    private val cOk = Color.parseColor("#6FE3C1")
+    private val cInk = Shore.INK
+    private val cPanel = Shore.PANEL
+    private val cStar = Shore.STAR
+    private val cIce = Shore.ICE
+    private val cMute = Shore.MUTE
+    private val cLine = Shore.LINE
+    private val cOk = Shore.OK
 
     private val cfg = Cfg()
     private var busy = false
@@ -78,10 +78,12 @@ class MainActivity : Activity() {
     private var lastTrashIds: List<String> = emptyList()
     private var trashN = 0
     private var trashB = 0L
-    private val cWarn = Color.parseColor("#FBBF24")
+    private val cWarn = Shore.WARN
 
     private val tabBtns = ArrayList<Button>()
-    private lateinit var modeTv: TextView
+    private lateinit var scroll: ScrollView
+    private var curTab = -1
+    private var countPending = false
     private lateinit var chipTv: TextView
     private lateinit var chipDot: View
     private lateinit var permBtn: Button
@@ -149,13 +151,16 @@ class MainActivity : Activity() {
         return c
     }
 
+    /** Tombol utama: isi emas, teks gelap. Tombol sekunder: transparan dengan garis tipis. */
     private fun styleBtn(b: Button, on: Boolean) {
-        b.setTextColor(if (on) Color.WHITE else cIce)
-        b.background = shape(if (on) cStar else cLine, 12)
+        b.setTextColor(if (on) cInk else cIce)
+        val bg = shape(if (on) cStar else Color.TRANSPARENT, 12)
+        if (!on) bg.setStroke(dp(1), cLine)
+        b.background = bg
     }
 
     private fun styleTab(b: Button, on: Boolean) {
-        b.setTextColor(if (on) Color.WHITE else cMute)
+        b.setTextColor(if (on) cInk else cMute)
         b.background = shape(if (on) cStar else Color.TRANSPARENT, 12)
     }
 
@@ -169,7 +174,11 @@ class MainActivity : Activity() {
         b.minimumHeight = 0
         b.setPadding(dp(6), dp(10), dp(6), dp(10))
         styleBtn(b, on)
-        b.setOnClickListener { click() }
+        b.minimumHeight = dp(44)
+        b.setOnClickListener {
+            Anim.press(b)
+            click()
+        }
         return b
     }
 
@@ -179,10 +188,14 @@ class MainActivity : Activity() {
         b.setAllCaps(false)
         b.textSize = 16f
         b.stateListAnimator = null
-        b.setTextColor(Color.WHITE)
+        b.setTextColor(cInk)
         b.background = shape(cStar, 14)
         b.setPadding(dp(8), dp(14), dp(8), dp(14))
-        b.setOnClickListener { click() }
+        b.minimumHeight = dp(48)
+        b.setOnClickListener {
+            Anim.press(b)
+            click()
+        }
         return b
     }
 
@@ -205,6 +218,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        Anim.init(this)
         window.statusBarColor = cInk
         window.navigationBarColor = cInk
         cfg.codec = if (Hw.hevc) 0 else 1
@@ -214,10 +228,13 @@ class MainActivity : Activity() {
         root.setBackgroundColor(cInk)
         val bg = ImageView(this)
         bg.scaleType = ImageView.ScaleType.CENTER_CROP
-        bg.setImageResource(R.drawable.bg)
         root.addView(bg, FrameLayout.LayoutParams(MP, MP))
+        loadArt(bg, R.drawable.bg, resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+        val veil = View(this)
+        veil.setBackgroundColor(Color.argb(209, 6, 10, 22)) // gelapkan latar supaya teks terbaca
+        root.addView(veil, FrameLayout.LayoutParams(MP, MP))
 
-        val scroll = ScrollView(this)
+        scroll = ScrollView(this)
         val col = LinearLayout(this)
         col.orientation = LinearLayout.VERTICAL
         scroll.addView(col, ViewGroup.LayoutParams(MP, WC))
@@ -226,77 +243,68 @@ class MainActivity : Activity() {
         val bannerBox = FrameLayout(this)
         val banner = ImageView(this)
         banner.scaleType = ImageView.ScaleType.CENTER_CROP
-        banner.setImageResource(R.drawable.banner)
         bannerBox.addView(banner, FrameLayout.LayoutParams(MP, MP))
+        loadArt(banner, R.drawable.banner, resources.displayMetrics.widthPixels, dp(96))
         val fade = View(this)
         fade.background = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(Color.argb(0, 6, 10, 28), Color.argb(0, 6, 10, 28), Color.argb(235, 6, 10, 28))
+            intArrayOf(Color.argb(0, 6, 10, 22), Color.argb(0, 6, 10, 22), Color.argb(235, 6, 10, 22))
         )
         bannerBox.addView(fade, FrameLayout.LayoutParams(MP, MP))
-        val rad = dp(28)
-        bannerBox.outlineProvider = object : ViewOutlineProvider() {
-            override fun getOutline(view: View, outline: Outline) {
-                outline.setRoundRect(0, -rad, view.width, view.height, rad.toFloat())
-            }
-        }
-        bannerBox.clipToOutline = true
-        col.addView(bannerBox, LinearLayout.LayoutParams(MP, dp(210)))
+        col.addView(bannerBox, LinearLayout.LayoutParams(MP, dp(96)))
 
+        // satu baris: logo, judul, dan satu-satunya kontrol mode (chip)
         val head = LinearLayout(this)
         head.orientation = LinearLayout.HORIZONTAL
-        head.gravity = Gravity.BOTTOM
-        head.setPadding(dp(20), 0, dp(20), 0)
+        head.gravity = Gravity.CENTER_VERTICAL
+        head.setPadding(dp(16), 0, dp(16), 0)
         val logo = ImageView(this)
         logo.scaleType = ImageView.ScaleType.CENTER_CROP
         logo.setImageResource(R.mipmap.ic_launcher)
-        val lbg = shape(cInk, 22)
-        lbg.setStroke(dp(2), cIce)
+        val lbg = shape(cInk, 12)
+        lbg.setStroke(dp(1), cStar)
         logo.background = lbg
-        logo.setPadding(dp(2), dp(2), dp(2), dp(2))
+        logo.setPadding(dp(1), dp(1), dp(1), dp(1))
         logo.outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
-                outline.setRoundRect(0, 0, view.width, view.height, dp(22).toFloat())
+                outline.setRoundRect(0, 0, view.width, view.height, dp(12).toFloat())
             }
         }
         logo.clipToOutline = true
-        head.addView(logo, LinearLayout.LayoutParams(dp(76), dp(76)))
+        head.addView(logo, LinearLayout.LayoutParams(dp(40), dp(40)))
         val tcol = LinearLayout(this)
         tcol.orientation = LinearLayout.VERTICAL
-        tcol.setPadding(dp(14), 0, 0, 0)
-        tcol.addView(tv("Starshore", 28f, cIce, true))
-        tcol.addView(tv("Bersihkan sampah, kecilkan video", 13f, cMute))
-        head.addView(tcol)
-        val hp = LinearLayout.LayoutParams(MP, WC)
-        hp.topMargin = -dp(44)
-        col.addView(head, hp)
+        tcol.setPadding(dp(10), 0, dp(8), 0)
+        val title = tv("Starshore", 22f, cIce, true)
+        title.letterSpacing = 0.02f
+        tcol.addView(title)
+        tcol.addView(tv("Bersihkan sampah, kecilkan video", 12f, cMute))
+        head.addView(tcol, LinearLayout.LayoutParams(0, WC, 1f))
 
-        // chip status akses, ketuk untuk ganti mode
         val chip = LinearLayout(this)
         chip.orientation = LinearLayout.HORIZONTAL
         chip.gravity = Gravity.CENTER_VERTICAL
-        chip.setPadding(dp(12), dp(7), dp(14), dp(7))
+        chip.setPadding(dp(10), dp(8), dp(12), dp(8))
         val chipBg = shape(cPanel, 99)
         chipBg.setStroke(dp(1), cLine)
         chip.background = chipBg
         chipDot = View(this)
         val dotLp = LinearLayout.LayoutParams(dp(8), dp(8))
-        dotLp.rightMargin = dp(8)
+        dotLp.rightMargin = dp(6)
         chip.addView(chipDot, dotLp)
-        chipTv = tv("", 13f, cIce)
+        chipTv = tv("", 12f, cIce)
         chip.addView(chipTv)
+        chip.minimumHeight = dp(36)
         chip.setOnClickListener {
             AlertDialog.Builder(this)
                 .setTitle("Mode akses")
                 .setItems(arrayOf("Biasa", "Shizuku", "Root")) { _, which -> setMode(which) }
                 .show()
         }
-        val chipLp = LinearLayout.LayoutParams(WC, WC)
-        chipLp.setMargins(dp(20), dp(14), dp(20), 0)
-        col.addView(chip, chipLp)
-        modeTv = tv("", 12f, cMute)
-        modeTv.setPadding(dp(22), dp(6), dp(20), 0)
-        col.addView(modeTv)
+        head.addView(chip, LinearLayout.LayoutParams(WC, WC))
+        val hp = LinearLayout.LayoutParams(MP, WC)
+        hp.topMargin = -dp(24)
+        col.addView(head, hp)
         permBtn = pill("Izinkan akses semua file", true) { askStorage() }
         col.addView(permBtn, cardLp())
 
@@ -406,6 +414,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        Anim.stopAll()
         Queue.onChange = null
         ui.removeCallbacks(posRun)
         cmp.pause()
@@ -487,13 +496,12 @@ class MainActivity : Activity() {
 
     private fun refreshMode(msg: String) {
         chipTv.text = when (Sh.mode) {
-            Sh.SHIZUKU -> "Shizuku aktif · tanpa root"
-            Sh.ROOT -> "Root aktif"
-            else -> "Mode biasa · ketuk untuk ganti"
+            Sh.SHIZUKU -> "Shizuku"
+            Sh.ROOT -> "Root"
+            else -> "Biasa"
         }
         chipDot.background = shape(if (Sh.mode == Sh.NONE) cMute else cOk, 99)
-        modeTv.text = msg
-        modeTv.visibility = if (msg.isEmpty()) View.GONE else View.VISIBLE
+        if (msg.isNotEmpty()) toast(msg)
         permBtn.visibility = if (hasStorage()) View.GONE else View.VISIBLE
     }
 
@@ -502,6 +510,19 @@ class MainActivity : Activity() {
         compBox.visibility = if (i == 1) View.VISIBLE else View.GONE
         anaBox.visibility = if (i == 2) View.VISIBLE else View.GONE
         for (k in tabBtns.indices) styleTab(tabBtns[k], k == i)
+        scroll.scrollTo(0, 0) // posisi gulir tab lama tidak boleh terbawa
+        if (i != curTab) {
+            curTab = i
+            Anim.fadeUp(if (i == 0) cleanBox else if (i == 1) compBox else anaBox, dp(12).toFloat(), 180)
+        }
+    }
+
+    /** Muat gambar resource berukuran secukupnya di thread latar. */
+    private fun loadArt(iv: ImageView, res: Int, reqW: Int, reqH: Int) {
+        thumbIo.execute {
+            val bm = Art.decode(resources, res, reqW, reqH)
+            ui.post { if (bm != null) iv.setImageBitmap(bm) }
+        }
     }
 
     private fun isInstalled(p: String): Boolean = try {
@@ -519,12 +540,10 @@ class MainActivity : Activity() {
         if (items.isEmpty()) {
             val title = if (cleanMsg.isEmpty()) "Belum dipindai" else cleanMsg
             c.addView(tv(title, 16f, if (cleanOk) cOk else cIce, true))
+            c.addView(tv("Aman: file sementara, log, APK sisa, folder kosong.", 13f, cMute))
             c.addView(
-                tv(
-                    "Yang dibersihkan otomatis hanya yang aman: file sementara dan log, APK sisa yang sudah terpasang, " +
-                        "folder kosong. Duplikat, sisa aplikasi, dan APK yang belum terpasang kamu periksa dulu. " +
-                        "File yang dihapus disimpan di Sampah selama 7 hari.", 13f, cMute
-                )
+                pill("Apa yang aman?", false) { explainSafe() },
+                lp(WC, WC, 0f, 0).also { it.topMargin = dp(6) }
             )
             val b = big(if (busy) "Tunggu sebentar..." else if (cleanMsg.isEmpty()) "Pindai sekarang" else "Pindai lagi") {
                 doScan()
@@ -537,8 +556,14 @@ class MainActivity : Activity() {
                 c.addView(u, lp(MP, WC, 0f, 0).also { it.topMargin = dp(8) })
             }
         } else {
-            c.addView(tv("Hasil pindai", 16f, cIce, true))
-            c.addView(tv("Ketuk nama untuk lihat daftar.", 12f, cMute))
+            val free = Rules.cleanable(items)
+            val headline = tv("Bisa dibebaskan: " + fmt(free), 20f, cStar, true)
+            c.addView(headline)
+            if (countPending) {
+                countPending = false
+                Anim.countUp(headline, 0L, free, 600) { "Bisa dibebaskan: " + fmt(it) }
+            }
+            c.addView(tv("Ketuk satu baris untuk melihat isinya.", 12f, cMute))
             for (item in items) {
                 val r = LinearLayout(this)
                 r.orientation = LinearLayout.HORIZONTAL
@@ -592,6 +617,19 @@ class MainActivity : Activity() {
             t.addView(eb, lp(MP, WC, 0f, 0).also { it.topMargin = dp(8) })
             cleanBox.addView(t, cardLp())
         }
+    }
+
+    private fun explainSafe() {
+        AlertDialog.Builder(this)
+            .setTitle("Apa yang aman?")
+            .setMessage(
+                "Tanda " + Risk.GREEN.mark + " Aman: file sementara dan log, APK sisa yang aplikasinya sudah terpasang, " +
+                    "folder kosong, dan cache aplikasi. Ini yang dipilih tombol Bersihkan aman.\n\n" +
+                    "Tanda ! Periksa dulu: duplikat, sisa aplikasi, APK yang belum terpasang. Tidak pernah dipilih otomatis.\n\n" +
+                    "File yang dihapus disimpan di Sampah 7 hari dan bisa dipulihkan."
+            )
+            .setPositiveButton("Mengerti", null)
+            .show()
     }
 
     private fun doRestore(ids: Set<String>?) {
@@ -753,6 +791,7 @@ class MainActivity : Activity() {
             )
             for (x in list) x.checked = Rules.defaultChecked(x.key, !x.locked && Rules.hasWork(x))
             ui.post {
+                countPending = true
                 busy = false
                 corpsePaths = cp.paths
                 items = list

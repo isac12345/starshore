@@ -67,8 +67,9 @@ object Cleaner {
                 }
             }
         }
-        out.sortByDescending { it.length() }
-        return if (out.size > 80) ArrayList(out.subList(0, 80)) else out
+        // Terbaru dulu. Batas 2000 hanya pengaman memori; daftar di UI dibuka 50 demi 50.
+        out.sortByDescending { it.lastModified() }
+        return if (out.size > 2000) ArrayList(out.subList(0, 2000)) else out
     }
 
     fun analyze(): Analysis {

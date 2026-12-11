@@ -57,6 +57,14 @@ class Trash(
     @Synchronized
     fun count(): Int = load().size
 
+    /** Sisa hari sebelum [e] dihapus otomatis (dibulatkan ke atas, tidak pernah negatif). */
+    fun daysLeft(e: TrashEntry): Int {
+        val left = retentionMs - (now() - e.deletedAt)
+        if (left <= 0L) return 0
+        val day = 24L * 3600 * 1000
+        return ((left + day - 1) / day).toInt()
+    }
+
     // ---------- pindah ke sampah ----------
 
     @Synchronized

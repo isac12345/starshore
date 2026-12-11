@@ -310,6 +310,22 @@ class TrashTest {
     }
 
     @Test
+    fun daysLeftCountsDownAndNeverGoesNegative() {
+        val e = Env()
+        val f = e.file("a.txt", "abc")
+        val t = e.trash()
+        val entry = t.moveToTrash(listOf(f)).moved.single()
+        val day = 24L * 3600 * 1000
+        assertEquals(7, t.daysLeft(entry))
+        e.clock += 2 * day
+        assertEquals(5, t.daysLeft(entry))
+        e.clock += day / 2
+        assertEquals(5, t.daysLeft(entry)) // 4,5 hari lagi dibulatkan ke atas
+        e.clock += 5 * day
+        assertEquals(0, t.daysLeft(entry))
+    }
+
+    @Test
     fun dotNomediaIsCreated() {
         val e = Env()
         val f = e.file("a.txt", "abc")

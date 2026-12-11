@@ -656,6 +656,9 @@ class MainActivity : Activity() {
                         "Ruang baru terasa lega setelah sampah dikosongkan.", 12f, cMute
                 )
             )
+            val lb = pill("Lihat isi ($trashN file)", false) { showTrashList() }
+            lb.isEnabled = !busy
+            t.addView(lb, lp(MP, WC, 0f, 0).also { it.topMargin = dp(8) })
             val rb = pill("Pulihkan semua", false) { doRestore(null) }
             rb.isEnabled = !busy
             t.addView(rb, lp(MP, WC, 0f, 0).also { it.topMargin = dp(8) })
@@ -725,6 +728,66 @@ class MainActivity : Activity() {
                 renderClean()
             }
             refreshTrashInfo()
+        }
+    }
+
+    /** Daftar isi Sampah per file, dengan Pulihkan satuan dan sisa hari. */
+    private fun showTrashList() {
+        if (busy) return
+        io.execute {
+            val all = trash.entries()
+            val shown = all.take(200)
+            val days = shown.map { trash.daysLeft(it) }
+            ui.post {
+                if (all.isEmpty()) {
+                    toast("Sampah kosong")
+                    return@post
+                }
+                val box = LinearLayout(this)
+                box.orientation = LinearLayout.VERTICAL
+                box.setPadding(dp(16), dp(8), dp(16), dp(8))
+                val now = System.currentTimeMillis()
+                lateinit var dlg: Dialog
+                for ((i, e) in shown.withIndex()) {
+                    val f = File(e.originalPath)
+                    val r = LinearLayout(this)
+                    r.orientation = LinearLayout.HORIZONTAL
+                    r.gravity = Gravity.CENTER_VERTICAL
+                    r.setPadding(0, dp(6), 0, dp(6))
+                    val t = LinearLayout(this)
+                    t.orientation = LinearLayout.VERTICAL
+                    val n = tv(f.name, 14f, cIce, true)
+                    n.maxLines = 2
+                    n.ellipsize = android.text.TextUtils.TruncateAt.END
+                    t.addView(n)
+                    val folder = (f.parent ?: "").removePrefix(Cleaner.root.path).trimStart('/')
+                    val cap = tv(
+                        VideoList.folderLabel(folder) + " \u00B7 " + fmt(e.size) + " \u00B7 dihapus " +
+                            VideoList.dateLabel(e.deletedAt, now) + " \u00B7 sisa " + days[i] + " hari",
+                        12f, cMute
+                    )
+                    cap.maxLines = 2
+                    cap.ellipsize = android.text.TextUtils.TruncateAt.END
+                    t.addView(cap)
+                    r.addView(t, LinearLayout.LayoutParams(0, WC, 1f))
+                    val rb = pill("Pulihkan", false, 12f) {
+                        dlg.dismiss()
+                        doRestore(setOf(e.id))
+                    }
+                    r.addView(rb, lp(WC, WC, 0f, 0).also { it.leftMargin = dp(8) })
+                    box.addView(r)
+                }
+                if (all.size > shown.size) {
+                    box.addView(tv("dan ${all.size - shown.size} file lainnya", 12f, cMute))
+                }
+                val sv = ScrollView(this)
+                sv.addView(box)
+                dlg = AlertDialog.Builder(this)
+                    .setTitle("Isi Sampah (${all.size} file)")
+                    .setView(sv)
+                    .setNegativeButton("Tutup", null)
+                    .show()
+            }
         }
     }
 

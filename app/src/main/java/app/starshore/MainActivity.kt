@@ -112,6 +112,7 @@ class MainActivity : Activity() {
     private val tabBtns = ArrayList<Button>()
     private lateinit var scroll: ScrollView
     private var curTab = -1
+    private var rootView: FrameLayout? = null
     private var countPending = false
     private lateinit var chipTv: TextView
     private lateinit var chipDot: View
@@ -353,6 +354,7 @@ class MainActivity : Activity() {
                 .show()
         }
         head.addView(chip, LinearLayout.LayoutParams(WC, WC))
+        Anim.fadeUp(head, dp(8).toFloat(), 280)
         val hp = LinearLayout.LayoutParams(MP, WC)
         hp.topMargin = -dp(24)
         col.addView(head, hp)
@@ -413,6 +415,68 @@ class MainActivity : Activity() {
         updateEst()
         refreshMode("")
         showTab(0)
+        rootView = root
+        showOnboardingIfFirstRun()
+    }
+
+    private fun showOnboardingIfFirstRun() {
+        if (getSharedPreferences("s", 0).getBoolean(OnboardingPages.PREF, false)) return
+        showOnboarding(0, null)
+    }
+
+    private fun finishOnboarding(overlay: View) {
+        getSharedPreferences("s", 0).edit().putBoolean(OnboardingPages.PREF, true).apply()
+        Anim.fadeOut(overlay, dp(12).toFloat(), 180) { (overlay.parent as? ViewGroup)?.removeView(overlay) }
+    }
+
+    /** Tiga kartu perkenalan sekali saat pertama buka; ada tombol Lewati. */
+    private fun showOnboarding(index: Int, existing: FrameLayout?) {
+        val root = rootView ?: return
+        val overlay = existing ?: FrameLayout(this)
+        overlay.removeAllViews()
+        overlay.setBackgroundColor(cInk)
+        overlay.isClickable = true // tidak meneruskan sentuhan ke layar di bawahnya
+        val page = OnboardingPages.pages[index]
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.gravity = Gravity.CENTER_HORIZONTAL
+        col.setPadding(dp(28), dp(40), dp(28), dp(24))
+        val pic = ImageView(this)
+        pic.scaleType = ImageView.ScaleType.CENTER_CROP
+        pic.background = shape(cLine, 24)
+        pic.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                outline.setRoundRect(0, 0, view.width, view.height, dp(24).toFloat())
+            }
+        }
+        pic.clipToOutline = true
+        col.addView(pic, LinearLayout.LayoutParams(dp(220), dp(220)))
+        thumbIo.execute {
+            val bm = Art.decode(resources, R.drawable.onboarding, dp(220), dp(220))
+            ui.post { if (bm != null) pic.setImageBitmap(bm) }
+        }
+        val t = tv(page.title, 26f, cStar, true)
+        t.gravity = Gravity.CENTER
+        col.addView(t, lp(MP, WC, 0f, 0).also { it.topMargin = dp(24) })
+        val b = tv(page.body, 16f, cIce)
+        b.gravity = Gravity.CENTER
+        col.addView(b, lp(MP, WC, 0f, 0).also { it.topMargin = dp(10) })
+        val dots = tv(OnboardingPages.pages.indices.joinToString("  ") { if (it == index) "\u25CF" else "\u25CB" }, 14f, cMute)
+        dots.gravity = Gravity.CENTER
+        col.addView(dots, lp(MP, WC, 0f, 0).also { it.topMargin = dp(20) })
+        col.addView(View(this), LinearLayout.LayoutParams(MP, 0, 1f))
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        if (!OnboardingPages.isLast(index)) {
+            row.addView(pill("Lewati", false, 15f) { finishOnboarding(overlay) }, lp(0, WC, 1f, 4))
+        }
+        row.addView(big(if (OnboardingPages.isLast(index)) "Mulai" else "Lanjut") {
+            if (OnboardingPages.isLast(index)) finishOnboarding(overlay) else showOnboarding(index + 1, overlay)
+        }, lp(0, WC, 1.4f, 4))
+        col.addView(row, LinearLayout.LayoutParams(MP, WC))
+        overlay.addView(col, FrameLayout.LayoutParams(MP, MP))
+        if (existing == null) root.addView(overlay, FrameLayout.LayoutParams(MP, MP))
+        Anim.fadeUp(col, dp(12).toFloat(), 200)
     }
 
     /** Hitung isi Sampah (jalankan di thread background), lalu perbarui kartu di tab Bersihkan. */
@@ -609,16 +673,16 @@ class MainActivity : Activity() {
             val free = Rules.cleanable(items)
             val headline = tv("Bisa dibebaskan: " + fmt(free), 20f, cStar, true)
             c.addView(headline)
-            if (countPending) {
-                countPending = false
-                Anim.countUp(headline, 0L, free, 600) { "Bisa dibebaskan: " + fmt(it) }
-            }
+            val fresh = countPending
+            countPending = false
+            if (fresh) Anim.countUp(headline, 0L, free, 600) { "Bisa dibebaskan: " + fmt(it) }
             c.addView(tv("Ketuk satu baris untuk melihat isinya.", 12f, cMute))
-            for (item in items) {
+            for ((rowIndex, item) in items.withIndex()) {
                 val r = LinearLayout(this)
                 r.orientation = LinearLayout.HORIZONTAL
                 r.gravity = Gravity.CENTER_VERTICAL
                 r.setPadding(0, dp(6), 0, dp(6))
+                if (fresh) Anim.fadeUp(r, dp(10).toFloat(), 160, 40L * minOf(rowIndex, 8)) // hasil muncul berurutan
                 val cb = CheckBox(this)
                 cb.isChecked = item.checked
                 cb.isEnabled = !item.locked
@@ -922,7 +986,7 @@ class MainActivity : Activity() {
             list.add(Item("log", "Log sistem", if (priv) "logcat, ANR, tombstone" else need, 0L, emptyList(), priv, !priv))
             list.add(
                 Item(
-                    "trim", "TRIM penyimpanan (fstrim)",
+                    "trim", "Rapikan penyimpanan (khusus root)",
                     if (priv) "Rapikan blok kosong supaya I/O tetap lancar" else need,
                     0L, emptyList(), priv, !priv
                 )
@@ -978,13 +1042,13 @@ class MainActivity : Activity() {
                         val o = Cleaner.trim()
                         val low = o.lowercase()
                         if (o.isEmpty()) {
-                            notes.add("TRIM dijalankan lewat sistem (ROM tidak menampilkan hasil)")
+                            notes.add("Rapikan penyimpanan dijalankan lewat sistem (ROM tidak menampilkan hasil)")
                         } else if (low.contains("not found") || low.contains("inaccessible") ||
                             low.contains("unknown") || low.contains("denied") || low.contains("exception")
                         ) {
-                            notes.add("TRIM tidak didukung ROM ini, dilewati")
+                            notes.add("Rapikan penyimpanan tidak didukung ROM ini, dilewati")
                         } else {
-                            notes.add("TRIM: " + o.lines().first().take(90))
+                            notes.add("Rapikan penyimpanan: " + o.lines().first().take(90))
                         }
                     }
                     "empty" -> Cleaner.deleteDirs(item.files)
@@ -1412,12 +1476,12 @@ class MainActivity : Activity() {
         c.addView(pr, lp(MP, WC, 0f, 0).also { it.topMargin = dp(6) })
 
         c.addView(label("Codec"))
-        c.addView(segRow(listOf("HEVC (H.265)", "H.264"), cfg.codec) {
+        c.addView(segRow(listOf("Hemat ruang", "Paling kompatibel"), cfg.codec) {
             cfg.codec = it
             renderSettings()
         })
         if (cfg.codec == 0 && !Hw.hevc) {
-            c.addView(tv("HP ini tidak punya encoder HEVC hardware, jadi otomatis dipakai H.264 (jauh lebih cepat).", 12f, cMute))
+            c.addView(tv("HP ini tidak punya mesin hemat ruang (HEVC) di perangkat keras, jadi dipakai Paling kompatibel (jauh lebih cepat).", 12f, cMute))
         }
         c.addView(label("Resolusi"))
         c.addView(segRow(listOf("Asli", "1080p", "720p", "480p"), cfg.res) {
@@ -1437,7 +1501,7 @@ class MainActivity : Activity() {
             updateEst()
         })
         when (cfg.mode) {
-            0 -> slider(c, 16, (cfg.pct - 20) / 5, { "Ukuran hasil: ${20 + it * 5}% dari bitrate asli" }, { cfg.pct = 20 + it * 5 })
+            0 -> slider(c, 16, (cfg.pct - 20) / 5, { "Ukuran hasil: ${20 + it * 5}% dari ukuran asli" }, { cfg.pct = 20 + it * 5 })
             1 -> {
                 val r = LinearLayout(this)
                 r.orientation = LinearLayout.HORIZONTAL
@@ -1454,7 +1518,7 @@ class MainActivity : Activity() {
             }
             else -> slider(
                 c, 23, Math.round(cfg.br * 2f) - 1,
-                { "Bitrate: " + "%.1f".format((it + 1) / 2f) + " Mbps (maks 90% bitrate asli)" },
+                { "Ukuran hasil: " + "%.1f".format((it + 1) / 2f) + " Mbps (maks 90% dari asli)" },
                 { cfg.br = (it + 1) / 2f }
             )
         }
@@ -1464,7 +1528,7 @@ class MainActivity : Activity() {
             renderSettings()
             updateEst()
         })
-        c.addView(tv("Hasil selalu dibatasi di bawah bitrate asli, jadi file tidak membesar.", 12f, cMute).also {
+        c.addView(tv("Hasil selalu dibatasi di bawah ukuran asli, jadi file tidak membesar.", 12f, cMute).also {
             it.setPadding(0, dp(8), 0, 0)
         })
         settingsBox.addView(c, cardLp())

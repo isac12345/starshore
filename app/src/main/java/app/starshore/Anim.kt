@@ -40,6 +40,18 @@ object Anim {
         })
     }
 
+    /** Menghilang: penuh -> transparan sambil turun [fallPx]; [end] dipanggil setelah selesai. */
+    fun fadeOut(v: View, fallPx: Float = 0f, durationMs: Long = 160, end: (() -> Unit)? = null) {
+        v.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        engine.add(v, durationMs, 0L, Easing::outCubic, { p ->
+            v.alpha = 1f - p
+            v.translationY = fallPx * p
+        }, {
+            v.setLayerType(View.LAYER_TYPE_NONE, null)
+            end?.invoke()
+        })
+    }
+
     /** Tekan tombol: mengecil ke [to] lalu kembali. */
     fun press(v: View, to: Float = 0.96f, durationMs: Long = 140) {
         engine.add(v, durationMs, 0L, Easing::linear, { p ->

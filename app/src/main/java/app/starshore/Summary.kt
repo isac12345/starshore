@@ -3,7 +3,7 @@ package app.starshore
 /** Ringkasan pengaturan kompres satu baris. Tanpa dependensi Android. */
 object Summary {
     fun compress(codec: Int, res: Int, fps: Int, mode: Int, pct: Int, targetMb: Int, br: Float, aud: Int): String {
-        val c = if (codec == 0) "HEVC" else "H.264"
+        val c = if (codec == 0) "Hemat ruang" else "Paling kompatibel"
         val r = if (res <= 0) "resolusi asli" else "${res}p"
         val f = if (fps <= 0) "FPS asli" else "$fps fps"
         val m = when (mode) {

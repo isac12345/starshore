@@ -27,6 +27,14 @@
   amount that can be freed.
 - Animations driven by Choreographer (they keep running when the system animation scale is 0): tab change,
   button press, headline count-up. They only change alpha, translation, and scale.
+- Kompres tab: search by name or folder, sort (Terbaru, Terbesar, Nama; remembered), folder chips, a list that
+  scrolls on its own and opens 50 at a time, rows with thumbnail, name, folder, size, and date. Tap a row to select,
+  long-press to play. Settings are folded into one summary line with an Atur button.
+- Sticky primary action at the bottom of every tab (Pindai or Bersihkan aman, Preview and Kompres N video, Analisis).
+- Trash contents per file with Pulihkan and days left.
+- Three-card onboarding on first launch (Bersihkan, Kompres, Aman) with a Lewati button.
+- Plainer wording: Hemat ruang (HEVC), Paling kompatibel (H.264), Ukuran hasil, Rapikan penyimpanan.
+- Scan results appear one after another; the header fades in.
 - JVM unit tests (Trash, PathGuard, Rules, Theme, Format) run in CI before the build.
 
 ## v1.0.0 (first release)

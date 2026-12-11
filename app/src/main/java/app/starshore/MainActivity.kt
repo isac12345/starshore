@@ -21,13 +21,18 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.MediaController
@@ -68,6 +73,30 @@ class MainActivity : Activity() {
     private var corpsePaths: List<String> = emptyList()
     private var vids: List<Vid> = emptyList()
     private var lastSel: Vid? = null
+
+    // daftar video: cari, urut, folder
+    private val vidByPath = HashMap<String, Vid>()
+    private var vEntries: List<VideoEntry> = emptyList()
+    private var vFiltered: List<VideoEntry> = emptyList()
+    private var vQuery = ""
+    private var vSort = VideoSort.NEWEST
+    private var vFolder: String? = null
+    private var vShown = VideoList.PAGE
+    private var vRendered = 0
+    private var searchRun: Runnable? = null
+    private lateinit var searchEt: EditText
+    private lateinit var sortRow: LinearLayout
+    private lateinit var chipRow: LinearLayout
+    private lateinit var listScroll: ScrollView
+    private lateinit var moreBtn: Button
+    private lateinit var selAllBtn: Button
+    private lateinit var emptyTv: TextView
+    private lateinit var summaryTv: TextView
+    private lateinit var stickyClean: Button
+    private lateinit var stickyAna: Button
+    private val barClean by lazy { LinearLayout(this) }
+    private val barComp by lazy { LinearLayout(this) }
+    private val barAna by lazy { LinearLayout(this) }
     private var ana: Analysis? = null
     private var cleanMsg = ""
     private var cleanOk = false
@@ -219,6 +248,9 @@ class MainActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         Anim.init(this)
+        val sp = getSharedPreferences("s", 0)
+        vSort = try { VideoSort.valueOf(sp.getString("vsort", "NEWEST") ?: "NEWEST") } catch (e: Exception) { VideoSort.NEWEST }
+        vFolder = if (sp.contains("vfolder")) sp.getString("vfolder", "") else null
         window.statusBarColor = cInk
         window.navigationBarColor = cInk
         cfg.codec = if (Hw.hevc) 0 else 1
@@ -238,7 +270,26 @@ class MainActivity : Activity() {
         val col = LinearLayout(this)
         col.orientation = LinearLayout.VERTICAL
         scroll.addView(col, ViewGroup.LayoutParams(MP, WC))
+        scroll.clipToPadding = false
+        scroll.setPadding(0, 0, 0, dp(84)) // ruang untuk bar aksi tetap di bawah
         root.addView(scroll, FrameLayout.LayoutParams(MP, MP))
+
+        // bar aksi tetap di bawah layar: satu isi per tab
+        stickyClean = big("Pindai sekarang") { }
+        stickyAna = big("Analisis sekarang") { doAna() }
+        for (bar in listOf(barClean, barComp, barAna)) {
+            bar.orientation = LinearLayout.HORIZONTAL
+            bar.visibility = View.GONE
+        }
+        barClean.addView(stickyClean, lp(0, WC, 1f, 0))
+        barAna.addView(stickyAna, lp(0, WC, 1f, 0))
+        val bars = FrameLayout(this)
+        bars.setPadding(dp(16), dp(10), dp(16), dp(10))
+        bars.background = shape(Color.argb(244, 12, 21, 40), 0)
+        bars.addView(barClean, FrameLayout.LayoutParams(MP, WC))
+        bars.addView(barComp, FrameLayout.LayoutParams(MP, WC))
+        bars.addView(barAna, FrameLayout.LayoutParams(MP, WC))
+        root.addView(bars, FrameLayout.LayoutParams(MP, WC, Gravity.BOTTOM))
 
         val bannerBox = FrameLayout(this)
         val banner = ImageView(this)
@@ -511,9 +562,13 @@ class MainActivity : Activity() {
         anaBox.visibility = if (i == 2) View.VISIBLE else View.GONE
         for (k in tabBtns.indices) styleTab(tabBtns[k], k == i)
         scroll.scrollTo(0, 0) // posisi gulir tab lama tidak boleh terbawa
+        barClean.visibility = if (i == 0) View.VISIBLE else View.GONE
+        barComp.visibility = if (i == 1) View.VISIBLE else View.GONE
+        barAna.visibility = if (i == 2) View.VISIBLE else View.GONE
         if (i != curTab) {
             curTab = i
             Anim.fadeUp(if (i == 0) cleanBox else if (i == 1) compBox else anaBox, dp(12).toFloat(), 180)
+            Anim.fadeUp(if (i == 0) barClean else if (i == 1) barComp else barAna, dp(16).toFloat(), 200)
         }
     }
 
@@ -545,12 +600,7 @@ class MainActivity : Activity() {
                 pill("Apa yang aman?", false) { explainSafe() },
                 lp(WC, WC, 0f, 0).also { it.topMargin = dp(6) }
             )
-            val b = big(if (busy) "Tunggu sebentar..." else if (cleanMsg.isEmpty()) "Pindai sekarang" else "Pindai lagi") {
-                doScan()
-            }
-            b.isEnabled = !busy
             cleanBtn = null
-            c.addView(b, lp(MP, WC, 0f, 0).also { it.topMargin = dp(12) })
             if (lastTrashIds.isNotEmpty() && !busy) {
                 val u = pill("Urungkan terakhir (${lastTrashIds.size} file)", false) { doRestore(lastTrashIds.toSet()) }
                 c.addView(u, lp(MP, WC, 0f, 0).also { it.topMargin = dp(8) })
@@ -589,12 +639,9 @@ class MainActivity : Activity() {
                 c.addView(r)
             }
             if (Rules.safeSelection(items).isNotEmpty()) {
-                val sb = big("Bersihkan aman " + fmt(Rules.cleanable(items))) { doClean(Rules.safeSelection(items)) }
-                sb.isEnabled = !busy
-                c.addView(sb, lp(MP, WC, 0f, 0).also { it.topMargin = dp(12) })
-                c.addView(tv("Hanya yang bertanda ${Risk.GREEN.mark} ${Risk.GREEN.label}. Yang bertanda ! kamu periksa dulu.", 12f, cMute))
+                c.addView(tv("Tombol di bawah hanya membersihkan yang bertanda ${Risk.GREEN.mark} ${Risk.GREEN.label}. Yang bertanda ! kamu periksa dulu.", 12f, cMute))
             }
-            val b = big("Bersihkan pilihan") { doClean(items.filter { it.checked && !it.locked }) }
+            val b = pill("Bersihkan pilihan", false) { doClean(items.filter { it.checked && !it.locked }) }
             cleanBtn = b
             c.addView(b, lp(MP, WC, 0f, 0).also { it.topMargin = dp(12) })
             updateCleanBtn()
@@ -616,6 +663,34 @@ class MainActivity : Activity() {
             eb.isEnabled = !busy
             t.addView(eb, lp(MP, WC, 0f, 0).also { it.topMargin = dp(8) })
             cleanBox.addView(t, cardLp())
+        }
+        updateStickyClean()
+    }
+
+    /** Tombol utama tetap di bawah layar: pindai atau Bersihkan aman. */
+    private fun updateStickyClean() {
+        val safe = Rules.safeSelection(items)
+        val label: String
+        val action: (() -> Unit)?
+        if (busy) {
+            label = "Tunggu sebentar..."
+            action = null
+        } else if (items.isEmpty()) {
+            label = if (cleanMsg.isEmpty()) "Pindai sekarang" else "Pindai lagi"
+            action = { doScan() }
+        } else if (safe.isNotEmpty()) {
+            label = "Bersihkan aman " + fmt(Rules.cleanable(items))
+            action = { doClean(Rules.safeSelection(items)) }
+        } else {
+            label = "Pindai lagi"
+            action = { doScan() }
+        }
+        stickyClean.text = label
+        stickyClean.isEnabled = action != null
+        stickyClean.alpha = if (action != null) 1f else 0.5f
+        stickyClean.setOnClickListener {
+            Anim.press(stickyClean)
+            action?.invoke()
         }
     }
 
@@ -889,14 +964,75 @@ class MainActivity : Activity() {
     private fun buildComp() {
         settingsBox = LinearLayout(this)
         settingsBox.orientation = LinearLayout.VERTICAL
-        compBox.addView(settingsBox, LinearLayout.LayoutParams(MP, WC))
+        settingsBox.visibility = View.GONE // pengaturan dilipat; ringkasannya selalu terlihat
 
         val lc = card()
-        lc.addView(tv("Video", 16f, cIce, true))
+        lc.addView(tv("Pilih video", 16f, cIce, true))
         lc.addView(pill("Cari video di penyimpanan", true) { findVideos() }, lp(MP, WC, 0f, 0).also { it.topMargin = dp(8) })
+
+        searchEt = EditText(this)
+        searchEt.hint = "Cari nama atau folder"
+        searchEt.setHintTextColor(cMute)
+        searchEt.setTextColor(cIce)
+        searchEt.textSize = 14f
+        searchEt.setSingleLine(true)
+        searchEt.imeOptions = EditorInfo.IME_ACTION_SEARCH
+        val sbg = shape(cInk, 12)
+        sbg.setStroke(dp(1), cLine)
+        searchEt.background = sbg
+        searchEt.setPadding(dp(12), dp(10), dp(12), dp(10))
+        searchEt.minHeight = dp(44)
+        searchEt.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(e: Editable?) {
+                val q = e?.toString() ?: ""
+                searchRun?.let { ui.removeCallbacks(it) }
+                val run = Runnable {
+                    vQuery = q
+                    vShown = VideoList.PAGE
+                    refreshVideoList()
+                }
+                searchRun = run
+                ui.postDelayed(run, 200)
+            }
+        })
+        lc.addView(searchEt, lp(MP, WC, 0f, 0).also { it.topMargin = dp(10) })
+
+        sortRow = LinearLayout(this)
+        sortRow.orientation = LinearLayout.HORIZONTAL
+        lc.addView(sortRow, lp(MP, WC, 0f, 0).also { it.topMargin = dp(8) })
+        refreshSortRow()
+
+        val chipScroll = HorizontalScrollView(this)
+        chipScroll.isHorizontalScrollBarEnabled = false
+        chipRow = LinearLayout(this)
+        chipRow.orientation = LinearLayout.HORIZONTAL
+        chipScroll.addView(chipRow)
+        lc.addView(chipScroll, lp(MP, WC, 0f, 0).also { it.topMargin = dp(6) })
+
+        selAllBtn = pill("Pilih semua", false, 12f) { toggleSelectAll() }
+        selAllBtn.visibility = View.GONE
+        lc.addView(selAllBtn, lp(WC, WC, 0f, 0).also { it.topMargin = dp(8) })
+
+        listScroll = ScrollView(this)
+        listScroll.isVerticalScrollBarEnabled = true
+        listScroll.setOnTouchListener { v, _ ->
+            v.parent.requestDisallowInterceptTouchEvent(true) // daftar menggulir sendiri di dalam halaman
+            false
+        }
         listBox = LinearLayout(this)
         listBox.orientation = LinearLayout.VERTICAL
-        lc.addView(listBox)
+        listScroll.addView(listBox, ViewGroup.LayoutParams(MP, WC))
+        lc.addView(listScroll, lp(MP, dp(260), 0f, 0).also { it.topMargin = dp(8) })
+
+        emptyTv = tv("Belum ada video. Ketuk Cari video di penyimpanan.", 13f, cMute)
+        emptyTv.setPadding(0, dp(6), 0, 0)
+        lc.addView(emptyTv)
+        moreBtn = pill("Muat lagi", false, 12f) { showMoreVideos() }
+        moreBtn.visibility = View.GONE
+        lc.addView(moreBtn, lp(MP, WC, 0f, 0).also { it.topMargin = dp(6) })
+        lc.addView(tv("Ketuk baris untuk memilih, tahan untuk memutar.", 12f, cMute).also { it.setPadding(0, dp(6), 0, 0) })
         infoTv = tv("", 12f, cMute)
         infoTv.setPadding(0, dp(8), 0, 0)
         lc.addView(infoTv)
@@ -904,6 +1040,23 @@ class MainActivity : Activity() {
         estTv.setPadding(0, dp(4), 0, 0)
         lc.addView(estTv)
         compBox.addView(lc, cardLp())
+
+        // ringkasan pengaturan (dilipat); detailnya dibuka lewat tombol Atur
+        val sc = card()
+        sc.addView(tv("Pengaturan", 16f, cIce, true))
+        summaryTv = tv("", 13f, cMute)
+        summaryTv.setPadding(0, dp(4), 0, 0)
+        sc.addView(summaryTv)
+        var openSettings: Button? = null
+        openSettings = pill("Atur", false, 13f) {
+            val show = settingsBox.visibility != View.VISIBLE
+            settingsBox.visibility = if (show) View.VISIBLE else View.GONE
+            openSettings?.text = if (show) "Tutup" else "Atur"
+            if (show) Anim.fadeUp(settingsBox, dp(10).toFloat(), 180)
+        }
+        sc.addView(openSettings, lp(WC, WC, 0f, 0).also { it.topMargin = dp(8) })
+        compBox.addView(sc, cardLp())
+        compBox.addView(settingsBox, LinearLayout.LayoutParams(MP, WC))
 
         // kartu hasil / preview
         resCard = card()
@@ -962,16 +1115,197 @@ class MainActivity : Activity() {
         logTv = tv("", 12f, cMute)
         logTv.setPadding(0, dp(6), 0, 0)
         ac.addView(logTv)
-        val br = LinearLayout(this)
-        br.orientation = LinearLayout.HORIZONTAL
         prevBtn = pill("Preview 5 detik", false) { doPreview() }
-        br.addView(prevBtn, lp(0, WC, 1f, 3))
+        barComp.addView(prevBtn, lp(0, WC, 1f, 3))
         goBtn = big("Kompres") {
             if (Queue.running) Queue.cancel() else startCompress()
         }
-        br.addView(goBtn, lp(0, WC, 1.4f, 3))
-        ac.addView(br, lp(MP, WC, 0f, 0).also { it.topMargin = dp(8) })
+        barComp.addView(goBtn, lp(0, WC, 1.4f, 3))
         compBox.addView(ac, cardLp())
+        updateSummary()
+    }
+
+    private fun updateSummary() {
+        summaryTv.text = Summary.compress(cfg.codec, cfg.resValue(), cfg.fpsValue(), cfg.mode, cfg.pct, cfg.targetMb, cfg.br, cfg.aud)
+    }
+
+    // ---------- daftar video: cari, urut, folder ----------
+
+    private fun setVideos(l: List<Vid>) {
+        vids = l
+        vidByPath.clear()
+        val root = Cleaner.root.path
+        vEntries = l.map { VideoList.entry(it.f, root) }
+        for (v in l) vidByPath[v.f.path] = v
+        if (vFolder != null && vEntries.none { it.folder == vFolder }) vFolder = null
+        vShown = VideoList.PAGE
+        refreshChipRow()
+        refreshVideoList()
+    }
+
+    private fun saveVideoPrefs() {
+        val e = getSharedPreferences("s", 0).edit()
+        e.putString("vsort", vSort.name)
+        val f = vFolder
+        if (f == null) e.remove("vfolder") else e.putString("vfolder", f)
+        e.apply()
+    }
+
+    private fun refreshSortRow() {
+        sortRow.removeAllViews()
+        for (o in VideoSort.values()) {
+            sortRow.addView(pill(o.label, vSort == o, 12f) {
+                vSort = o
+                vShown = VideoList.PAGE
+                saveVideoPrefs()
+                refreshSortRow()
+                refreshVideoList()
+            }, lp(0, WC, 1f, 2))
+        }
+    }
+
+    private fun refreshChipRow() {
+        chipRow.removeAllViews()
+        val chips = VideoList.chips(vEntries)
+        val maxInline = 6
+        for ((i, c) in chips.withIndex()) {
+            if (i >= maxInline) break
+            val b = pill(c.label, vFolder == c.folder, 12f) { pickFolder(c.folder) }
+            b.setPadding(dp(12), dp(8), dp(12), dp(8))
+            chipRow.addView(b, lp(WC, WC, 0f, 2))
+        }
+        if (chips.size > maxInline) {
+            val more = pill("Folder lain...", false, 12f) { chooseFolder(chips) }
+            more.setPadding(dp(12), dp(8), dp(12), dp(8))
+            chipRow.addView(more, lp(WC, WC, 0f, 2))
+        }
+    }
+
+    private fun pickFolder(folder: String?) {
+        vFolder = folder
+        vShown = VideoList.PAGE
+        saveVideoPrefs()
+        refreshChipRow()
+        refreshVideoList()
+    }
+
+    private fun chooseFolder(chips: List<FolderChip>) {
+        val total = HashMap<String, Long>()
+        for (e in vEntries) total[e.folder] = (total[e.folder] ?: 0L) + e.size
+        val labels = chips.map { c ->
+            if (c.folder == null) c.label else c.label + " \u00B7 " + fmt(total[c.folder] ?: 0L)
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Pilih folder")
+            .setItems(labels) { _, which -> pickFolder(chips[which].folder) }
+            .show()
+    }
+
+    private fun toggleSelectAll() {
+        val all = vFiltered.mapNotNull { vidByPath[it.path] }
+        if (all.isEmpty()) return
+        val target = !all.all { it.sel }
+        for (v in all) v.sel = target
+        val last = all.lastOrNull { it.sel }
+        if (last != null) {
+            lastSel = last
+            loadMeta(last)
+        }
+        refreshVideoList()
+        updateEst()
+    }
+
+    private fun refreshVideoList() {
+        val filtered = VideoList.sort(VideoList.filter(vEntries, vQuery, vFolder), vSort)
+        vFiltered = filtered
+        listBox.removeAllViews()
+        vRendered = 0
+        appendRows()
+        emptyTv.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
+        emptyTv.text = if (vEntries.isEmpty()) "Belum ada video. Ketuk Cari video di penyimpanan." else "Tidak ada video yang cocok."
+        val all = filtered.mapNotNull { vidByPath[it.path] }
+        selAllBtn.visibility = if (all.isEmpty()) View.GONE else View.VISIBLE
+        selAllBtn.text = if (all.isNotEmpty() && all.all { it.sel }) "Kosongkan pilihan" else "Pilih semua (${all.size})"
+    }
+
+    /** Tambah baris sampai [vShown]; tidak membangun ulang baris yang sudah ada. */
+    private fun appendRows() {
+        val n = VideoList.visible(vFiltered.size, vShown)
+        val now = System.currentTimeMillis()
+        for (i in vRendered until n) {
+            val e = vFiltered[i]
+            val v = vidByPath[e.path] ?: continue
+            listBox.addView(videoRow(v, e, now))
+        }
+        vRendered = n
+        moreBtn.visibility = if (n < vFiltered.size) View.VISIBLE else View.GONE
+        moreBtn.text = "Muat lagi ($n dari ${vFiltered.size})"
+    }
+
+    private fun showMoreVideos() {
+        vShown += VideoList.PAGE
+        appendRows()
+    }
+
+    private fun videoRow(v: Vid, e: VideoEntry, now: Long): View {
+        val r = LinearLayout(this)
+        r.orientation = LinearLayout.HORIZONTAL
+        r.gravity = Gravity.CENTER_VERTICAL
+        r.minimumHeight = dp(56)
+        r.setPadding(dp(6), dp(6), dp(6), dp(6))
+        val iv = ImageView(this)
+        iv.scaleType = ImageView.ScaleType.CENTER_CROP
+        iv.background = shape(cLine, 8)
+        val sm = v.small
+        if (sm != null) {
+            iv.setImageBitmap(sm)
+        } else {
+            thumbIo.execute {
+                val bm = smallThumb(v.f)
+                v.small = bm
+                ui.post { if (bm != null) iv.setImageBitmap(bm) }
+            }
+        }
+        r.addView(iv, lp(dp(56), dp(36), 0f, 0))
+        val t = LinearLayout(this)
+        t.orientation = LinearLayout.VERTICAL
+        t.setPadding(dp(10), 0, dp(8), 0)
+        val name = tv(e.name, 14f, cIce, true)
+        name.maxLines = 2
+        name.ellipsize = android.text.TextUtils.TruncateAt.END
+        t.addView(name)
+        val cap = tv(VideoList.caption(e, now), 12f, cMute)
+        cap.maxLines = 1
+        cap.ellipsize = android.text.TextUtils.TruncateAt.END
+        t.addView(cap)
+        r.addView(t, LinearLayout.LayoutParams(0, WC, 1f))
+        val cb = CheckBox(this)
+        cb.isChecked = v.sel
+        cb.isClickable = false
+        cb.isFocusable = false
+        r.addView(cb, LinearLayout.LayoutParams(WC, WC))
+        fun paint() {
+            r.background = if (v.sel) shape(Color.argb(40, 233, 188, 106), 10) else null
+        }
+        paint()
+        r.setOnClickListener {
+            v.sel = !v.sel
+            cb.isChecked = v.sel
+            paint()
+            Anim.pop(cb)
+            if (v.sel) {
+                lastSel = v
+                loadMeta(v)
+            }
+            updateEst()
+            val all = vFiltered.mapNotNull { vidByPath[it.path] }
+            selAllBtn.text = if (all.isNotEmpty() && all.all { it.sel }) "Kosongkan pilihan" else "Pilih semua (${all.size})"
+        }
+        r.setOnLongClickListener {
+            play(v.f)
+            true
+        }
+        return r
     }
 
     private fun slider(c: LinearLayout, max: Int, prog: Int, text: (Int) -> String, onSet: (Int) -> Unit) {
@@ -1084,58 +1418,11 @@ class MainActivity : Activity() {
             val l = ArrayList<Vid>()
             for (f in Cleaner.videos()) l.add(Vid(f))
             ui.post {
-                vids = l
                 lastSel = null
-                renderList()
+                setVideos(l)
                 updateEst()
                 statusTv.text = if (l.isEmpty()) "Tidak ada video besar ditemukan." else "${l.size} video ditemukan."
             }
-        }
-    }
-
-    private fun renderList() {
-        listBox.removeAllViews()
-        for (v in vids) {
-            val r = LinearLayout(this)
-            r.orientation = LinearLayout.HORIZONTAL
-            r.gravity = Gravity.CENTER_VERTICAL
-            r.setPadding(0, dp(4), 0, dp(4))
-            val cb = CheckBox(this)
-            cb.isChecked = v.sel
-            cb.setOnCheckedChangeListener { _, on ->
-                v.sel = on
-                if (on) {
-                    lastSel = v
-                    loadMeta(v)
-                }
-                updateEst()
-            }
-            r.addView(cb, LinearLayout.LayoutParams(WC, WC))
-            val iv = ImageView(this)
-            iv.scaleType = ImageView.ScaleType.CENTER_CROP
-            iv.background = shape(cLine, 8)
-            iv.setOnClickListener { play(v.f) }
-            val sm = v.small
-            if (sm != null) {
-                iv.setImageBitmap(sm)
-            } else {
-                thumbIo.execute {
-                    val bm = smallThumb(v.f)
-                    v.small = bm
-                    ui.post { if (bm != null) iv.setImageBitmap(bm) }
-                }
-            }
-            r.addView(iv, lp(dp(68), dp(42), 0f, 4))
-            val t = LinearLayout(this)
-            t.orientation = LinearLayout.VERTICAL
-            val name = tv(v.f.name, 14f, cIce, true)
-            name.maxLines = 1
-            name.ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
-            t.addView(name)
-            t.addView(tv(fmt(v.f.length()), 12f, cMute))
-            t.setOnClickListener { cb.toggle() }
-            r.addView(t, LinearLayout.LayoutParams(0, WC, 1f))
-            listBox.addView(r)
         }
     }
 
@@ -1203,6 +1490,7 @@ class MainActivity : Activity() {
             cur += size
             est += if (v.probed()) minOf(size, cfg.estBytes(v)) else size / 2
         }
+        updateSummary()
         estTv.text = if (n == 0) "Belum ada video dipilih" else "$n video: " + fmt(cur) + " jadi sekitar " + fmt(est)
         if (!Queue.running) {
             goBtn.text = if (n == 0) "Kompres" else "Kompres $n video"
@@ -1391,14 +1679,13 @@ class MainActivity : Activity() {
                 for (p in jobs) if (!p.first.exists()) gone.add(p.first.path)
                 val keep = ArrayList<Vid>()
                 for (v in vids) if (!gone.contains(v.f.path)) keep.add(v)
-                vids = keep
+                setVideos(keep)
                 busy = false
                 finishDecision(
                     "File asli dipindah ke Sampah (7 hari). Hasil kompres memakai nama file asli. " +
                         "Kosongkan Sampah di tab Bersihkan untuk benar-benar menghemat ${fmt(moved)}." +
                         (if (failed > 0) " $failed file asli gagal dipindah dan dibiarkan." else "")
                 )
-                renderList()
             }
             refreshTrashInfo()
         }
@@ -1455,9 +1742,9 @@ class MainActivity : Activity() {
                 c.addView(r)
             }
         }
-        val b = big(if (busy) "Tunggu sebentar..." else if (a == null) "Analisis sekarang" else "Analisis lagi") { doAna() }
-        b.isEnabled = !busy
-        c.addView(b, lp(MP, WC, 0f, 0).also { it.topMargin = dp(12) })
+        stickyAna.text = if (busy) "Tunggu sebentar..." else if (a == null) "Analisis sekarang" else "Analisis lagi"
+        stickyAna.isEnabled = !busy
+        stickyAna.alpha = if (busy) 0.5f else 1f
         anaBox.addView(c, cardLp())
     }
 

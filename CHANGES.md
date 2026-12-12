@@ -35,6 +35,14 @@
 - Three-card onboarding on first launch (Bersihkan, Kompres, Aman) with a Lewati button.
 - Plainer wording: Hemat ruang (HEVC), Paling kompatibel (H.264), Ukuran hasil, Rapikan penyimpanan.
 - Scan results appear one after another; the header fades in.
+- Own dialogs (Sheet) in the Shorekeeper style replace every system AlertDialog, so their animation also runs
+  when the system animation scale is 0. The back button closes them. File lists show name, folder, and size per row
+  instead of one wall of paths.
+- The app now scans automatically when opened (cleaning scan first, then the video list), with a pulsing title and a
+  sweeping gold bar while it works. Nothing is deleted automatically.
+- Asks the display for its highest refresh rate (up to 120 Hz) at the same resolution; 60 Hz panels are left alone.
+  Animations are time-based, so they follow the real frame rate.
+- Animation engine: looping animations (pulse, sweep), card pop-in with a small overshoot, new easings.
 - JVM unit tests (Trash, PathGuard, Rules, Theme, Format) run in CI before the build.
 
 ## v1.0.0 (first release)

@@ -2,7 +2,6 @@ package app.starshore
 
 import android.Manifest
 import android.app.Activity
-import android.app.AlertDialog
 import android.app.Dialog
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -113,6 +112,8 @@ class MainActivity : Activity() {
     private lateinit var scroll: ScrollView
     private var curTab = -1
     private var rootView: FrameLayout? = null
+    private var autoRan = false
+    private var autoChain = false
     private var countPending = false
     private lateinit var chipTv: TextView
     private lateinit var chipDot: View
@@ -249,6 +250,7 @@ class MainActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         Anim.init(this)
+        applyBestRefreshRate()
         val sp = getSharedPreferences("s", 0)
         vSort = try { VideoSort.valueOf(sp.getString("vsort", "NEWEST") ?: "NEWEST") } catch (e: Exception) { VideoSort.NEWEST }
         vFolder = if (sp.contains("vfolder")) sp.getString("vfolder", "") else null
@@ -348,7 +350,7 @@ class MainActivity : Activity() {
         chip.addView(chipTv)
         chip.minimumHeight = dp(36)
         chip.setOnClickListener {
-            AlertDialog.Builder(this)
+            Sheet.Builder(this)
                 .setTitle("Mode akses")
                 .setItems(arrayOf("Biasa", "Shizuku", "Root")) { _, which -> setMode(which) }
                 .show()
@@ -505,6 +507,28 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Minta layar memakai laju segar tertinggi (hingga 120 Hz); layar 60 Hz tidak diubah. */
+    @Suppress("DEPRECATION")
+    private fun applyBestRefreshRate() {
+        if (Build.VERSION.SDK_INT < 23) return
+        try {
+            val d = windowManager.defaultDisplay
+            val cur = d.mode
+            val modes = d.supportedModes.map { ModeInfo(it.modeId, it.physicalWidth, it.physicalHeight, it.refreshRate) }
+            val id = RefreshRate.pick(ModeInfo(cur.modeId, cur.physicalWidth, cur.physicalHeight, cur.refreshRate), modes) ?: return
+            val lp = window.attributes
+            lp.preferredDisplayModeId = id
+            window.attributes = lp
+        } catch (e: Exception) {
+            // tidak semua HP mengizinkan; abaikan
+        }
+    }
+
+    override fun onBackPressed() {
+        if (Sheet.dismissCurrent()) return
+        super.onBackPressed()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -526,6 +550,12 @@ class MainActivity : Activity() {
         refreshComp()
         ui.removeCallbacks(posRun)
         ui.post(posRun)
+        // Saat aplikasi dibuka: pindai sampah lalu cari video otomatis (sekali per pembukaan, bila izin sudah ada)
+        if (!autoRan && hasStorage()) {
+            autoRan = true
+            autoChain = true
+            ui.postDelayed({ doScan() }, 450)
+        }
     }
 
     override fun onPause() {
@@ -654,11 +684,26 @@ class MainActivity : Activity() {
     // ---------- tab Bersihkan ----------
 
     private fun renderClean() {
+        Anim.cancelLoops() // hentikan denyut dan kilau milik view lama
         cleanBox.removeAllViews()
         val c = card()
         if (items.isEmpty()) {
             val title = if (cleanMsg.isEmpty()) "Belum dipindai" else cleanMsg
-            c.addView(tv(title, 16f, if (cleanOk) cOk else cIce, true))
+            val titleTv = tv(title, 16f, if (cleanOk) cOk else cIce, true)
+            c.addView(titleTv)
+            if (busy) {
+                Anim.pulse(titleTv)
+                val track = FrameLayout(this)
+                track.background = shape(cLine, 99)
+                track.outlineProvider = ViewOutlineProvider.BACKGROUND
+                track.clipToOutline = true
+                val hl = View(this)
+                hl.background = shape(cStar, 99)
+                track.addView(hl, FrameLayout.LayoutParams(dp(120), MP))
+                c.addView(track, lp(MP, dp(6), 0f, 0).also { it.topMargin = dp(12) })
+                Anim.sweep(hl, track)
+                c.addView(tv("Berjalan sendiri saat aplikasi dibuka. Bisa beberapa menit di HP lemot.", 12f, cMute).also { it.setPadding(0, dp(10), 0, 0) })
+            }
             c.addView(tv("Aman: file sementara, log, APK sisa, folder kosong.", 13f, cMute))
             c.addView(
                 pill("Apa yang aman?", false) { explainSafe() },
@@ -762,7 +807,7 @@ class MainActivity : Activity() {
     }
 
     private fun explainSafe() {
-        AlertDialog.Builder(this)
+        Sheet.Builder(this)
             .setTitle("Apa yang aman?")
             .setMessage(
                 "Tanda " + Risk.GREEN.mark + " Aman: file sementara dan log, APK sisa yang aplikasinya sudah terpasang, " +
@@ -811,7 +856,7 @@ class MainActivity : Activity() {
                 box.orientation = LinearLayout.VERTICAL
                 box.setPadding(dp(16), dp(8), dp(16), dp(8))
                 val now = System.currentTimeMillis()
-                lateinit var dlg: Dialog
+                lateinit var dlg: Sheet
                 for ((i, e) in shown.withIndex()) {
                     val f = File(e.originalPath)
                     val r = LinearLayout(this)
@@ -846,7 +891,7 @@ class MainActivity : Activity() {
                 }
                 val sv = ScrollView(this)
                 sv.addView(box)
-                dlg = AlertDialog.Builder(this)
+                dlg = Sheet.Builder(this)
                     .setTitle("Isi Sampah (${all.size} file)")
                     .setView(sv)
                     .setNegativeButton("Tutup", null)
@@ -857,7 +902,7 @@ class MainActivity : Activity() {
 
     private fun confirmEmptyTrash() {
         if (busy) return
-        AlertDialog.Builder(this)
+        Sheet.Builder(this)
             .setTitle("Kosongkan sampah?")
             .setMessage("$trashN file (${fmt(trashB)}) dihapus permanen dan tidak bisa dipulihkan lagi.")
             .setPositiveButton("Kosongkan") { _, _ ->
@@ -895,24 +940,37 @@ class MainActivity : Activity() {
     }
 
     private fun showFiles(item: Item) {
-        val msg: String
+        val b = Sheet.Builder(this).setTitle(item.title)
         if (item.detail.isNotEmpty()) {
-            msg = item.detail
+            b.setMessage(item.detail)
         } else if (item.files.isNotEmpty()) {
-            val sb = StringBuilder()
+            val box = LinearLayout(this)
+            box.orientation = LinearLayout.VERTICAL
             val base = Cleaner.root.path
             for ((i, f) in item.files.withIndex()) {
                 if (i >= 150) {
-                    sb.append("... dan ").append(item.files.size - 150).append(" lainnya")
+                    box.addView(tv("dan ${item.files.size - 150} lainnya", 12f, cMute))
                     break
                 }
-                sb.append(f.path.removePrefix(base)).append("  (").append(fmt(f.length())).append(")\n")
+                val rel = (f.parent ?: "").removePrefix(base).trimStart('/')
+                val row = LinearLayout(this)
+                row.orientation = LinearLayout.VERTICAL
+                row.setPadding(0, dp(6), 0, dp(6))
+                val n = tv(f.name, 14f, cIce, true)
+                n.maxLines = 2
+                n.ellipsize = android.text.TextUtils.TruncateAt.END
+                row.addView(n)
+                val cap = tv(VideoList.folderLabel(rel) + " \u00B7 " + fmt(f.length()), 12f, cMute)
+                cap.maxLines = 1
+                cap.ellipsize = android.text.TextUtils.TruncateAt.END
+                row.addView(cap)
+                box.addView(row)
             }
-            msg = sb.toString()
+            b.setView(box)
         } else {
             return
         }
-        AlertDialog.Builder(this).setTitle(item.title).setMessage(msg).setPositiveButton("Tutup", null).show()
+        b.setPositiveButton("Tutup", null).show()
     }
 
     private fun doScan() {
@@ -924,7 +982,7 @@ class MainActivity : Activity() {
         }
         busy = true
         cleanOk = false
-        cleanMsg = "Memindai... bisa beberapa menit di HP lemot"
+        cleanMsg = "Memindai penyimpanan..."
         renderClean()
         val priv = Sh.mode != Sh.NONE
         io.execute {
@@ -993,12 +1051,15 @@ class MainActivity : Activity() {
             )
             for (x in list) x.checked = Rules.defaultChecked(x.key, !x.locked && Rules.hasWork(x))
             ui.post {
+                val chain = autoChain
+                autoChain = false
                 countPending = true
                 busy = false
                 corpsePaths = cp.paths
                 items = list
                 cleanMsg = ""
                 renderClean()
+                if (chain) findVideos()
             }
         }
     }
@@ -1007,7 +1068,7 @@ class MainActivity : Activity() {
         if (busy || sel.isEmpty()) return
         val corpse = sel.firstOrNull { it.key == "corpse" }
         if (corpse != null && !confirmed) {
-            AlertDialog.Builder(this)
+            Sheet.Builder(this)
                 .setTitle("Hapus sisa aplikasi?")
                 .setMessage(
                     "Folder sisa aplikasi (${fmt(corpse.bytes)}) dihapus permanen dan TIDAK masuk Sampah. " +
@@ -1322,7 +1383,7 @@ class MainActivity : Activity() {
         val labels = chips.map { c ->
             if (c.folder == null) c.label else c.label + " \u00B7 " + fmt(total[c.folder] ?: 0L)
         }.toTypedArray()
-        AlertDialog.Builder(this)
+        Sheet.Builder(this)
             .setTitle("Pilih folder")
             .setItems(labels) { _, which -> pickFolder(chips[which].folder) }
             .show()
@@ -1895,7 +1956,7 @@ class MainActivity : Activity() {
     }
 
     private fun confirmDelete(f: File) {
-        AlertDialog.Builder(this)
+        Sheet.Builder(this)
             .setTitle(f.name)
             .setMessage(
                 f.path.removePrefix(Cleaner.root.path) + "\n" + fmt(f.length()) +

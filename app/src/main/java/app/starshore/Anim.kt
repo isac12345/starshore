@@ -20,6 +20,52 @@ object Anim {
         engine.durationScale = if (am != null && am.isLowRamDevice) 0.65f else 1f
     }
 
+    /** Jalankan animasi bebas dengan [key]; [update] menerima kemajuan 0..1 setelah easing. */
+    fun run(key: Any, durationMs: Long, ease: (Float) -> Float = Easing::outCubic, update: (Float) -> Unit, end: (() -> Unit)? = null) {
+        engine.add(key, durationMs, 0L, ease, update, end)
+    }
+
+    /** Muncul seperti kartu: transparan -> penuh, membesar dengan sedikit lonjakan, naik [risePx]. */
+    fun popIn(v: View, fromScale: Float = 0.92f, risePx: Float = 0f, durationMs: Long = 260) {
+        v.alpha = 0f
+        v.scaleX = fromScale
+        v.scaleY = fromScale
+        v.translationY = risePx
+        v.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        engine.add(v, durationMs, 0L, Easing::linear, { p ->
+            v.alpha = Easing.outCubic(p)
+            val s = Easing.lerp(fromScale, 1f, Easing.outBack(p))
+            v.scaleX = s
+            v.scaleY = s
+            v.translationY = risePx * (1f - Easing.outQuint(p))
+        }, {
+            v.alpha = 1f
+            v.scaleX = 1f
+            v.scaleY = 1f
+            v.translationY = 0f
+            v.setLayerType(View.LAYER_TYPE_NONE, null)
+        })
+    }
+
+    /** Denyut alpha berulang (teks "Memindai..."). Berhenti lewat [cancelLoops]. */
+    fun pulse(v: View, minAlpha: Float = 0.45f, periodMs: Long = 1100) {
+        engine.add(v, periodMs, 0L, Easing::linear, { p ->
+            v.alpha = 1f - (1f - minAlpha) * Easing.wave(p)
+        }, { v.alpha = 1f }, true)
+    }
+
+    /** Kilau bergerak berulang di atas [track]: [highlight] meluncur dari kiri ke kanan. */
+    fun sweep(highlight: View, track: View, periodMs: Long = 1200) {
+        engine.add(highlight, periodMs, 0L, Easing::linear, { p ->
+            val w = track.width.toFloat()
+            val hw = highlight.width.toFloat()
+            highlight.translationX = -hw + (w + hw) * p
+        }, null, true)
+    }
+
+    /** Hentikan semua animasi berulang. Panggil sebelum membuang view yang berdenyut. */
+    fun cancelLoops() = engine.cancelRepeating()
+
     /** Hentikan semua animasi (panggil di onPause); view dilompatkan ke keadaan akhir. */
     fun stopAll() = engine.cancelAll(true)
 

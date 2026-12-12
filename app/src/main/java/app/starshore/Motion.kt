@@ -16,6 +16,22 @@ object Easing {
         return if (x < 0.5f) outCubic(x * 2f) else outCubic((1f - x) * 2f)
     }
 
+    /** Melewati target sedikit lalu kembali: terasa hidup untuk muncul dan membesar. */
+    fun outBack(t: Float): Float {
+        val x = t.coerceIn(0f, 1f) - 1f
+        val c = 1.70158f
+        return 1f + (c + 1f) * x * x * x + c * x * x
+    }
+
+    /** Sangat cepat di awal, sangat halus di akhir. */
+    fun outQuint(t: Float): Float {
+        val x = 1f - t.coerceIn(0f, 1f)
+        return 1f - x * x * x * x * x
+    }
+
+    /** Naik turun halus: 0 -> 1 -> 0; dipakai denyut berulang. */
+    fun wave(t: Float): Float = 0.5f - 0.5f * Math.cos(2.0 * Math.PI * t.coerceIn(0f, 1f)).toFloat()
+
     fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 
     fun lerpLong(a: Long, b: Long, t: Float): Long = a + Math.round((b - a).toDouble() * t.coerceIn(0f, 1f))
@@ -32,7 +48,8 @@ class AnimEngine(private val requestFrame: () -> Unit) {
         val delayNs: Long,
         val ease: (Float) -> Float,
         val update: (Float) -> Unit,
-        val end: (() -> Unit)?
+        val end: (() -> Unit)?,
+        val repeat: Boolean
     ) {
         var start = -1L
     }
@@ -51,11 +68,12 @@ class AnimEngine(private val requestFrame: () -> Unit) {
         delayMs: Long = 0L,
         ease: (Float) -> Float = Easing::outCubic,
         update: (Float) -> Unit,
-        end: (() -> Unit)? = null
+        end: (() -> Unit)? = null,
+        repeat: Boolean = false
     ) {
         if (key != null) cancel(key, true)
         val dur = Math.round(durationMs * durationScale.toDouble()).coerceAtLeast(0L) * 1_000_000L
-        jobs.add(Job(key, dur, delayMs.coerceAtLeast(0L) * 1_000_000L, ease, update, end))
+        jobs.add(Job(key, dur, delayMs.coerceAtLeast(0L) * 1_000_000L, ease, update, end, repeat))
         schedule()
     }
 
@@ -71,6 +89,11 @@ class AnimEngine(private val requestFrame: () -> Unit) {
             }
         }
         if (finish) for (j in done) finishJob(j)
+    }
+
+    /** Hentikan semua animasi berulang (denyut, kilau pindai). Tidak memanggil end. */
+    fun cancelRepeating() {
+        jobs.removeAll { it.repeat }
     }
 
     fun cancelAll(finish: Boolean) {
@@ -102,8 +125,12 @@ class AnimEngine(private val requestFrame: () -> Unit) {
             val t = if (j.durNs <= 0L) 1f else (elapsed.toDouble() / j.durNs.toDouble()).toFloat().coerceIn(0f, 1f)
             j.update(j.ease(t))
             if (t >= 1f) {
-                jobs.remove(j)
-                j.end?.invoke()
+                if (j.repeat && j.durNs > 0L) {
+                    j.start = nowNanos - j.delayNs // putaran berikutnya tanpa jeda awal
+                } else {
+                    jobs.remove(j)
+                    j.end?.invoke()
+                }
             }
         }
         if (jobs.isNotEmpty()) schedule()

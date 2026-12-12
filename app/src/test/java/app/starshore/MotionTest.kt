@@ -177,4 +177,54 @@ class MotionTest {
         r.run(50)
         assertTrue(done)
     }
+
+    @Test
+    fun newEasingsStayInRangeAndHitEnds() {
+        for (f in listOf<(Float) -> Float>(Easing::outQuint, Easing::outBack)) {
+            assertEquals(0f, f(0f), 0.0001f)
+            assertEquals(1f, f(1f), 0.0001f)
+        }
+        assertTrue(Easing.outBack(0.7f) > 1f) // melewati target sedikit
+        var prev = -1f
+        for (i in 0..100) {
+            val v = Easing.outQuint(i / 100f)
+            assertTrue(v >= prev)
+            prev = v
+        }
+    }
+
+    @Test
+    fun waveIsZeroAtEndsAndOneInTheMiddle() {
+        assertEquals(0f, Easing.wave(0f), 0.0001f)
+        assertEquals(1f, Easing.wave(0.5f), 0.0001f)
+        assertEquals(0f, Easing.wave(1f), 0.0001f)
+    }
+
+    @Test
+    fun repeatingAnimationKeepsRunningUntilCancelled() {
+        val r = Rig()
+        var cycles = 0
+        var last = 0f
+        r.engine.add("loop", 64, 0, Easing::linear, { if (it < last) cycles++; last = it }, null, true)
+        r.run(60)
+        assertTrue(cycles >= 3) // beberapa putaran penuh
+        assertTrue(r.engine.isRunning())
+        r.engine.cancelRepeating()
+        assertFalse(r.engine.isRunning())
+        val before = cycles
+        r.run(20)
+        assertEquals(before, cycles)
+    }
+
+    @Test
+    fun cancelRepeatingLeavesOneShotAnimations() {
+        val r = Rig()
+        var done = false
+        r.engine.add("loop", 64, 0, Easing::linear, { }, null, true)
+        r.engine.add("once", 64, 0, Easing::linear, { }, { done = true })
+        r.engine.cancelRepeating()
+        r.run(30)
+        assertTrue(done)
+        assertFalse(r.engine.isRunning())
+    }
 }

@@ -1,6 +1,6 @@
 # Starshore
 
-Clean up junk on your phone and shrink video files. No internet, no ads.
+Clean up junk on your phone, shrink video files, and see free space from your home screen. No internet, no ads.
 
 **[Download APK](../../releases/latest)**
 
@@ -14,6 +14,10 @@ Android 7.0+ - no ads - no internet
 | **Duplicates** | Matched by file content, not by name. One original per group is always kept. |
 | **Junk** | Temp files, logs, thumbnails, cache folders, gallery trash, leftover APKs, empty folders. |
 | **Compress** | Hardware encoder, with a bitrate up to 90 percent of the original or a target size. |
+| **Video list** | Search by name or folder, sort by newest, largest, or name, and jump between folders with chips. Long lists open 50 at a time. |
+| **Trash** | Cleaned files go to the Trash for 7 days. See them one by one and restore a single file, or restore all. |
+| **Widget and tile** | Home-screen widget with free space and a Clean button, plus a Quick Settings tile that opens the app and scans. It never deletes by itself. |
+| **First run** | A short 3-card introduction in plain language. Animations also keep working when system animation scale is off. |
 | **Audio** | Keep the original audio, shrink it to 64 kbps, or drop it. |
 | **Compare** | Slide between the original and the compressed video, with a 5 second preview. |
 | **Cancel** | The Batal button stops a running compression and keeps what is already done. |

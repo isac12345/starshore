@@ -1404,7 +1404,7 @@ class MainActivity : Activity() {
     }
 
     private fun refreshVideoList() {
-        val filtered = VideoList.sort(VideoList.filter(vEntries, vQuery, vFolder), vSort)
+        val filtered = VideoList.search(vEntries, vQuery, vFolder, vSort)
         vFiltered = filtered
         listBox.removeAllViews()
         vRendered = 0

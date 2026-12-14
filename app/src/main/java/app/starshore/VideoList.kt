@@ -35,12 +35,28 @@ object VideoList {
 
     fun folderLabel(folder: String): String = if (folder.isEmpty()) ROOT_LABEL else folder
 
+    /** Kata pencarian: huruf kecil, dipisah spasi, tanpa kosong. Dipakai Kotlin dan Rust (Rust menerima hasil ini). */
+    fun tokens(query: String): List<String> =
+        query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+
+    /** Cari lalu urut. Memakai Rust bila tersedia; hasilnya sama persis dengan jalur Kotlin. */
+    fun search(all: List<VideoEntry>, query: String, folder: String?, sort: VideoSort): List<VideoEntry> {
+        val idx = RustVideoList.search(all, tokens(query), folder, sort)
+        if (idx != null) return idx.map { all[it] }
+        return sortKt(filterKt(all, query, folder), sort)
+    }
+
+    /** Versi Kotlin (acuan tes dan jalur cadangan). */
+    fun filter(all: List<VideoEntry>, query: String, folder: String?): List<VideoEntry> = filterKt(all, query, folder)
+
+    fun sort(list: List<VideoEntry>, by: VideoSort): List<VideoEntry> = sortKt(list, by)
+
     /**
      * Cocokkan setiap kata pencarian dengan nama file DAN nama folder (huruf besar kecil diabaikan).
      * [folder] null = semua folder; selain itu harus sama persis.
      */
-    fun filter(all: List<VideoEntry>, query: String, folder: String?): List<VideoEntry> {
-        val tokens = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    fun filterKt(all: List<VideoEntry>, query: String, folder: String?): List<VideoEntry> {
+        val tokens = tokens(query)
         return all.filter { e ->
             if (folder != null && e.folder != folder) return@filter false
             if (tokens.isEmpty()) return@filter true
@@ -49,21 +65,30 @@ object VideoList {
         }
     }
 
-    fun sort(list: List<VideoEntry>, by: VideoSort): List<VideoEntry> = when (by) {
+    fun sortKt(list: List<VideoEntry>, by: VideoSort): List<VideoEntry> = when (by) {
         VideoSort.NEWEST -> list.sortedWith(compareByDescending<VideoEntry> { it.modified }.thenBy { it.name.lowercase() })
         VideoSort.LARGEST -> list.sortedWith(compareByDescending<VideoEntry> { it.size }.thenBy { it.name.lowercase() })
         VideoSort.NAME -> list.sortedWith(compareBy<VideoEntry> { it.name.lowercase() }.thenBy { it.folder })
     }
 
-    /** "Semua (N)" lalu folder dengan video terbanyak lebih dulu. */
-    fun chips(all: List<VideoEntry>): List<FolderChip> {
+    /** Folder dengan jumlahnya: terbanyak dulu, lalu nama folder. Versi Kotlin (acuan). */
+    fun chipCountsKt(all: List<VideoEntry>): List<Pair<String, Int>> {
         val counts = HashMap<String, Int>()
         for (e in all) counts[e.folder] = (counts[e.folder] ?: 0) + 1
+        return counts.entries
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            .map { Pair(it.key, it.value) }
+    }
+
+    /** "Semua (N)" lalu folder dengan video terbanyak lebih dulu. */
+    fun chips(all: List<VideoEntry>): List<FolderChip> = buildChips(all, RustVideoList.chipCounts(all) ?: chipCountsKt(all))
+
+    fun chipsKt(all: List<VideoEntry>): List<FolderChip> = buildChips(all, chipCountsKt(all))
+
+    private fun buildChips(all: List<VideoEntry>, counts: List<Pair<String, Int>>): List<FolderChip> {
         val out = ArrayList<FolderChip>()
         out.add(FolderChip(null, "$ALL_LABEL (${all.size})", all.size))
-        counts.entries
-            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
-            .forEach { out.add(FolderChip(it.key, "${folderLabel(it.key)} (${it.value})", it.value)) }
+        for ((folder, n) in counts) out.add(FolderChip(folder, "${folderLabel(folder)} ($n)", n))
         return out
     }
 

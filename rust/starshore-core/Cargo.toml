@@ -1,0 +1,21 @@
+[package]
+name = "starshore-core"
+version = "0.1.0"
+edition = "2021"
+description = "Inti logika Starshore. Langkah 1: daftar video (cari, urut, chip folder)."
+publish = false
+
+[lib]
+name = "starshore_core"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+jni = "0.21"
+
+# Library ini dimuat ke proses aplikasi: JANGAN panic = "abort".
+# Setiap fungsi JNI dibungkus catch_unwind; panic kembali sebagai null dan Kotlin memakai jalur lama.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

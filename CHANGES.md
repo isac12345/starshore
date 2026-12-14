@@ -43,6 +43,11 @@
 - Asks the display for its highest refresh rate (up to 120 Hz) at the same resolution; 60 Hz panels are left alone.
   Animations are time-based, so they follow the real frame rate.
 - Animation engine: looping animations (pulse, sweep), card pop-in with a small overshoot, new easings.
+- First Rust step: video list search, sort, and folder chips now run in Rust (rust/starshore-core). The screens
+  stay Kotlin and nothing looks different. If the library is missing or a call fails, the old Kotlin code is used.
+  Results are identical (golden file made from the Kotlin code, random parity tests through real JNI).
+- The APK now carries a native library for arm64-v8a only, aligned to 16 KB. It installs only on 64-bit ARM phones.
+- CI builds and tests the Rust crate, checks the library (ELF, 16 KB, JNI symbols) and the APK (size at most 2 MiB).
 - JVM unit tests (Trash, PathGuard, Rules, Theme, Format) run in CI before the build.
 
 ## v1.0.0 (first release)

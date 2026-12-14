@@ -7,3 +7,6 @@ local.properties
 *.keystore
 keystore*
 OPENCODE_PROMPT.md
+rust/**/target/
+rust/**/target-*/
+app/src/main/jniLibs/

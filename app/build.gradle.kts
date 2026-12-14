@@ -13,6 +13,10 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.0.0"
+        // Library Rust hanya dibuat untuk arm64-v8a. Tanpa library (build lokal tanpa Rust), aplikasi memakai kode Kotlin.
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
     signingConfigs {
@@ -47,6 +51,13 @@ android {
         }
     }
 
+    packaging {
+        jniLibs {
+            // library native disimpan tanpa kompresi dan selaras 16 KB (AGP 8.5.1 ke atas)
+            useLegacyPackaging = false
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -71,4 +82,11 @@ dependencies {
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
     testImplementation("junit:junit:4.13.2")
+}
+
+// CI membangun library Rust untuk host dan memberi tahu lokasinya, supaya tes paritas Kotlin lawan Rust
+// berjalan lewat JNI sungguhan. Tanpa variabel ini tes paritas dilewati (build lokal tetap hijau).
+tasks.withType<Test>().configureEach {
+    val dir = System.getenv("STARSHORE_HOST_LIB_DIR")
+    if (!dir.isNullOrBlank()) systemProperty("java.library.path", dir)
 }

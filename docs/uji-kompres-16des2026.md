@@ -158,3 +158,14 @@ Hanya ada warning bawaan:
 3. Pertimbangkan mengecualikan/menandai file `.trash-storage` dan `.trashed-*`.
 4. Ringkasan setelan tidak berubah saat Kualitas diganti - pastikan ini disengaja.
 5. Rotasi belum teruji karena HP terkunci; tes di HP lain kalau perlu.
+
+## Permintaan baru dari user (16 Des 2026)
+
+- Daftar video diminta tampil sebagai **grid**, bukan list, supaya thumbnail/preview
+  lebih jelas. Belum dikerjakan; coding tetap di Claude.
+- Saran bentuk: 2 kolom, thumbnail besar (pakai `v.small` yang sudah ada), nama file
+  dipotong 1-2 baris, folder + ukuran kecil di bawah, badge durasi di pojok,
+  centang pilihan di pojok thumbnail. Tetap dukung ketuk pilih, ketuk lagi lepas,
+  tahan untuk putar, "Pilih semua", "Muat lagi", chip folder, dan sort yang sudah ada.
+- Usul tambahan: simpan pilihan tampilan (grid/list) di prefs, atau jadikan grid
+  satu-satunya tampilan supaya kode lebih sederhana.
